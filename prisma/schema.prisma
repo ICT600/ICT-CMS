@@ -1,0 +1,97 @@
+// Prisma schema for the AI CMS.
+//
+// This file is the single source of truth for the database structure.
+// Change a model here -> run `npm run db:migrate` -> PostgreSQL and the
+// generated TypeScript types both update together.
+//
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  // The connection URL is supplied by prisma.config.ts, which reads it
+  // from .env.local. It is deliberately not written here so no credential
+  // ever lands in a committed file.
+}
+
+// ---------------------------------------------------------------------------
+// User - authentication is intentionally minimal for the MVP.
+// ---------------------------------------------------------------------------
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String?
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Project - one installation manages one website. Pages and media hang off it.
+// ---------------------------------------------------------------------------
+model Project {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  slug        String   @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  pages Page[]
+  media Media[]
+}
+
+// A page is either a work-in-progress draft or live on the public site.
+enum PageStatus {
+  DRAFT
+  PUBLISHED
+}
+
+// ---------------------------------------------------------------------------
+// Page - `content` holds the structured page tree (NOT raw HTML).
+//
+// Shape:
+//   { "type": "page", "children": [ { "id": "...", "type": "hero",
+//     "props": { ... } } ] }
+//
+// Storing structure instead of HTML is what lets the visual editor and the
+// AI both modify a single component safely.
+// ---------------------------------------------------------------------------
+model Page {
+  id        String     @id @default(cuid())
+  projectId String
+  title     String
+  slug      String
+  content   Json       @default("{\"type\":\"page\",\"children\":[]}")
+  status    PageStatus @default(DRAFT)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Two pages in the same project may not share a URL slug.
+  @@unique([projectId, slug])
+  @@index([projectId])
+}
+
+// ---------------------------------------------------------------------------
+// Media - metadata only. The file itself lives on disk under /public/uploads.
+// ---------------------------------------------------------------------------
+model Media {
+  id        String   @id @default(cuid())
+  projectId String
+  filename  String
+  url       String
+  alt       String?
+  mimeType  String?
+  size      Int?
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
