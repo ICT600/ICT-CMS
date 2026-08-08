@@ -1,36 +1,222 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AI CMS
 
-## Getting Started
+A self-hosted content management system with AI-assisted page building. Pages
+are stored as structured data rather than raw HTML, so both the visual editor
+and the AI assistant can safely modify individual components.
 
-First, run the development server:
+> **Status:** in development. Phases 1–3 of 10 are complete (database, admin
+> shell). See [Project status](#project-status) for what works today.
+
+---
+
+## 1. Requirements
+
+| Software   | Version    | Notes                                    |
+| ---------- | ---------- | ---------------------------------------- |
+| Node.js    | 20.9+      | Next.js 16 minimum. Built on v24.        |
+| npm        | 10+        | Ships with Node.                         |
+| PostgreSQL | 14+        | Built on 18.4.                           |
+| Git        | any recent | Local only — no GitHub account required. |
+
+Check what you have:
+
+```bash
+node --version && npm --version && git --version
+```
+
+---
+
+## 2. Installation
+
+```bash
+git clone <your-repo> ict-cms
+cd ict-cms
+npm install
+```
+
+---
+
+## 3. PostgreSQL setup
+
+### Confirm PostgreSQL is running (Windows)
+
+```bash
+Get-Service postgresql*
+```
+
+Status should be `Running`. If it is `Stopped`:
+
+```bash
+Start-Service postgresql-x64-18
+```
+
+### Create the database
+
+`psql` is usually not on your PATH. Call it by full path:
+
+```bash
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -h localhost -c "CREATE DATABASE ictcms;"
+```
+
+You will be prompted for the password you set when installing PostgreSQL.
+
+| Setting  | Default value |
+| -------- | ------------- |
+| Database | `ictcms`      |
+| Username | `postgres`    |
+| Host     | `localhost`   |
+| Port     | `5432`        |
+| Password | yours         |
+
+---
+
+## 4. Environment variables
+
+Copy the template and fill in your own values:
+
+```bash
+Copy-Item .env.example .env.local
+```
+
+| Variable              | Purpose                              | Exposed to browser? |
+| --------------------- | ------------------------------------ | ------------------- |
+| `DATABASE_URL`        | PostgreSQL connection string         | **No**              |
+| `AI_API_KEY`          | AI provider key (used from Phase 7)  | **No**              |
+| `AI_MODEL`            | Model identifier                     | **No**              |
+| `NEXT_PUBLIC_APP_URL` | Base URL of the app                  | **Yes**             |
+
+**`.env.local` vs `.env.example`**
+
+- `.env.local` holds your real secrets. It is git-ignored and never leaves your
+  machine.
+- `.env.example` is committed. It lists which variables exist without revealing
+  their values, so a new machine can be set up from it.
+
+Only variables prefixed `NEXT_PUBLIC_` reach the browser — they are inlined into
+the JavaScript bundle and readable by anyone. Never prefix a secret with it.
+
+> **URL-encoding the password.** If your password contains `@ : / ? # &` it must
+> be percent-encoded in `DATABASE_URL`. `@` becomes `%40`. An unencoded `@`
+> splits the URL in the wrong place and the connection fails.
+>
+> ```
+> Password:  Icode@dmin
+> In URL:    postgresql://postgres:Icode%40dmin@localhost:5432/ictcms?schema=public
+> ```
+
+---
+
+## 5. Prisma setup
+
+Apply the schema to your database and generate the typed client:
+
+```bash
+npm run db:migrate
+```
+
+Verify it worked:
+
+```bash
+npm run db:test
+```
+
+Expected output ends with `ALL CHECKS PASSED`. The script creates a temporary
+project and page, reads them back, then deletes them.
+
+Create a demo project so the dashboard has content:
+
+```bash
+npm run db:seed
+```
+
+---
+
+## 6. Running the development server
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| URL                             | What it is                     |
+| ------------------------------- | ------------------------------ |
+| `http://localhost:3000`         | Public site (placeholder)      |
+| `http://localhost:3000/admin`   | Admin dashboard                |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Next.js allows only one dev server per project directory. If you see
+*"Another next dev server is already running"*, one is already up — open it, or
+stop it with the `taskkill` command the message prints.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
+## 7. AI configuration
 
-To learn more about Next.js, take a look at the following resources:
+Not implemented yet — arrives in Phase 7.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The design constraint is fixed already: the API key lives only in server-side
+environment variables and database rows. The browser calls our own API route,
+and our server calls the AI provider. The key is never sent to the client.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+---
 
-## Deploy on Vercel
+## 8. Creating a project
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The setup wizard is not built yet. For now, `npm run db:seed` creates a demo
+project. It is safe to run repeatedly — it does nothing if a project exists.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+---
+
+## 9. Creating pages
+
+Not implemented yet — arrives in Phase 4.
+
+---
+
+## 10. Using the AI editor
+
+Not implemented yet — arrives in Phases 7–8.
+
+---
+
+## 11. Database commands
+
+| Command              | What it does                                              |
+| -------------------- | --------------------------------------------------------- |
+| `npm run db:migrate` | Apply schema changes and create a migration file          |
+| `npm run db:generate`| Regenerate the typed Prisma client                        |
+| `npm run db:studio`  | Open a database browser at `localhost:5555`               |
+| `npm run db:test`    | Verify the database connection end to end                 |
+| `npm run db:seed`    | Create a demo project (no-op if one exists)               |
+
+---
+
+## 12. Troubleshooting
+
+| Symptom                                                    | Cause                              | Fix                                                                |
+| ---------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------ |
+| `Authentication failed for user "postgres"`                | Wrong password, or `@` not encoded | Percent-encode special characters in `DATABASE_URL`                |
+| `Can't reach database server at localhost:5432`            | Service stopped                    | `Start-Service postgresql-x64-18`                                  |
+| `Database "ictcms" does not exist`                         | Not created                        | Re-run the `CREATE DATABASE` command in section 3                  |
+| `PrismaClient was instantiated without any options`        | Prisma 7 needs a driver adapter    | Import `db` from `src/lib/db.ts` — never construct `PrismaClient`  |
+| `Cannot find module '@/generated/prisma/client'`           | Client not generated               | `npm run db:generate`                                              |
+| `Cannot find name 'LayoutProps'` / `'PageProps'`           | Route types not generated yet      | `npx next typegen`, or run `npm run dev` once                      |
+| `Another next dev server is already running`               | One is already up                  | Use the existing one, or `taskkill /PID <pid> /F`                   |
+| Admin page shows the red error card                        | Database unreachable               | Follow the steps printed on the card                                |
+
+---
+
+## Project status
+
+| Phase | Deliverable                        | Status |
+| ----- | ---------------------------------- | ------ |
+| 1     | Inspect environment                | Done   |
+| 2     | PostgreSQL + Prisma                | Done   |
+| 3     | Admin dashboard shell              | Done   |
+| 4     | Pages CRUD                         | Next   |
+| 5     | Structured page components         | —      |
+| 6     | Visual editor                      | —      |
+| 7     | AI settings + page generation      | —      |
+| 8     | AI component editing               | —      |
+| 9     | Responsive preview                 | —      |
+| 10    | Media library                      | —      |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for how the pieces fit together.
