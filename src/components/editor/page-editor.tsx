@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { savePageContentAction } from "@/app/editor/[id]/actions";
+import { AiPanel } from "@/components/editor/ai-panel";
 import { ComponentPalette } from "@/components/editor/component-palette";
 import { EditorCanvas } from "@/components/editor/editor-canvas";
 import { PropertiesPanel } from "@/components/editor/properties-panel";
@@ -48,6 +49,7 @@ export function PageEditor({
   const [dirty, setDirty] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
 
   const selectedNode = selectedId ? findComponent(document, selectedId) : null;
 
@@ -158,6 +160,15 @@ export function PageEditor({
         <div className="flex shrink-0 items-center gap-2">
           <SaveStatus state={saveState} dirty={dirty} />
 
+          <button
+            type="button"
+            onClick={() => setAiOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 transition-colors hover:bg-neutral-50"
+          >
+            <Icon name="ai" className="size-3.5" />
+            Generate with AI
+          </button>
+
           <Link
             href={`/preview/${pageId}`}
             target="_blank"
@@ -218,6 +229,19 @@ export function PageEditor({
           <PropertiesPanel node={selectedNode} onChange={handleUpdateProps} />
         </aside>
       </div>
+
+      {aiOpen ? (
+        <AiPanel
+          pageId={pageId}
+          hasExistingContent={document.children.length > 0}
+          onClose={() => setAiOpen(false)}
+          onGenerated={(next) => {
+            // Applied to the editor only. The person reviews it and saves.
+            applyEdit(next);
+            setSelectedId(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

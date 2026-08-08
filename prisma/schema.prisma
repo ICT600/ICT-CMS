@@ -79,6 +79,28 @@ model Page {
 }
 
 // ---------------------------------------------------------------------------
+// AiSetting - which AI provider to use, and the key to use it with.
+//
+// A separate table rather than columns on Project, deliberately. Every admin
+// page loads the project on render; if the API key lived there, the secret
+// would be pulled into memory on every request that has nothing to do with AI.
+// Here it is only read by the code that actually calls the provider.
+//
+// Single row, enforced by a fixed id.
+// ---------------------------------------------------------------------------
+model AiSetting {
+  // Always "default" - there is one settings row.
+  id        String   @id @default("default")
+  provider  String   @default("anthropic")
+  model     String   @default("claude-opus-5")
+  /// Stored as plain text. See ARCHITECTURE.md - this is a self-hosted CMS,
+  /// so the key sits in your own database. It is never sent to the browser.
+  apiKey    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
 // Media - metadata only. The file itself lives on disk under /public/uploads.
 // ---------------------------------------------------------------------------
 model Media {

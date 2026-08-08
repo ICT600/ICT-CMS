@@ -22,6 +22,10 @@ import {
   moveComponent,
   updateComponentProps,
 } from "../src/lib/blocks/operations";
+import {
+  buildComponentPropsJsonSchema,
+  buildPageJsonSchema,
+} from "../src/lib/ai/schema";
 import { BLOCK_DEFINITIONS, getDefinition } from "../src/lib/blocks/schema";
 
 let passed = 0;
@@ -238,6 +242,138 @@ check(
 check(
   "deleting a missing id is harmless",
   deleteComponent(base, "nope").children.length === 2
+);
+
+console.log("\n9. AI JSON Schema generation\n");
+
+/** Just enough of JSON Schema to assert against what we generate. */
+type SchemaNode = {
+  type?: string;
+  const?: string;
+  enum?: string[];
+  properties?: Record<string, SchemaNode>;
+  items?: SchemaNode;
+  anyOf?: SchemaNode[];
+  required?: string[];
+  additionalProperties?: boolean;
+};
+
+const pageSchema = buildPageJsonSchema() as SchemaNode;
+const variants = pageSchema.properties!.children.items!.anyOf!;
+
+check(
+  "one schema variant per component definition",
+  variants.length === BLOCK_DEFINITIONS.length,
+  variants.length
+);
+
+check(
+  "the page root forbids extra keys",
+  pageSchema.additionalProperties === false
+);
+
+// Structured outputs reject any object that omits additionalProperties:false,
+// so a single missed nesting level fails the whole request at runtime. Walk
+// the entire tree rather than spot-checking the top.
+function everyObjectIsClosed(
+  node: SchemaNode,
+  path: string,
+  problems: string[]
+): void {
+  if (!node || typeof node !== "object") return;
+
+  if (node.type === "object" && node.additionalProperties !== false) {
+    problems.push(path);
+  }
+  if (node.type === "object" && node.properties) {
+    for (const [key, child] of Object.entries(node.properties)) {
+      everyObjectIsClosed(child, `${path}.${key}`, problems);
+    }
+  }
+  if (node.type === "array" && node.items) {
+    everyObjectIsClosed(node.items, `${path}[]`, problems);
+  }
+  if (node.anyOf) {
+    node.anyOf.forEach((child, i) =>
+      everyObjectIsClosed(child, `${path}|${i}`, problems)
+    );
+  }
+}
+
+const openObjects: string[] = [];
+everyObjectIsClosed(pageSchema, "page", openObjects);
+check(
+  "every nested object sets additionalProperties:false",
+  openObjects.length === 0,
+  openObjects
+);
+
+/** The `props` sub-schema for one component type, if it exists. */
+function propsSchemaFor(type: string): SchemaNode | undefined {
+  return variants.find((v) => v.properties?.type?.const === type)?.properties
+    ?.props;
+}
+
+for (const definition of BLOCK_DEFINITIONS) {
+  const props = propsSchemaFor(definition.type);
+
+  check(
+    `${definition.type}: schema props match the definition's fields`,
+    JSON.stringify(Object.keys(props?.properties ?? {}).sort()) ===
+      JSON.stringify(definition.fields.map((f) => f.name).sort()),
+    Object.keys(props?.properties ?? {})
+  );
+
+  check(
+    `${definition.type}: every prop is required`,
+    (props?.required ?? []).length === definition.fields.length
+  );
+}
+
+// Select fields must reach the model as enums, or it can invent a background
+// colour that our renderer has no class for.
+const heroBackground = propsSchemaFor("hero")?.properties?.background;
+check(
+  "select fields become enums",
+  JSON.stringify(heroBackground?.enum) ===
+    JSON.stringify(["white", "neutral", "dark", "accent"]),
+  heroBackground
+);
+
+const featureItems = propsSchemaFor("features")?.properties?.items;
+check(
+  "items fields become arrays of objects",
+  featureItems?.type === "array" && featureItems.items?.type === "object"
+);
+
+check(
+  "component ids are not requested from the model",
+  variants.every((v) => !("id" in (v.properties ?? {})))
+);
+
+check(
+  "buildComponentPropsJsonSchema returns null for an unknown type",
+  buildComponentPropsJsonSchema("carousel-3000") === null
+);
+
+// A page shaped exactly as the schema describes must survive our own parser -
+// otherwise the contract we give the model and the one we enforce disagree.
+const schemaShapedPage = {
+  type: "page",
+  children: BLOCK_DEFINITIONS.map((definition) => ({
+    type: definition.type,
+    props: definition.defaults,
+  })),
+};
+const parsedFromSchemaShape = parsePageDocument(schemaShapedPage);
+check(
+  "a schema-shaped page (no ids) parses to all components",
+  parsedFromSchemaShape.children.length === BLOCK_DEFINITIONS.length,
+  parsedFromSchemaShape.children.length
+);
+check(
+  "parsing assigns an id to every generated component",
+  parsedFromSchemaShape.children.every((n) => n.id.startsWith(`${n.type}-`))
 );
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

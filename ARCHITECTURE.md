@@ -212,40 +212,94 @@ blank screen.
 
 ---
 
-## AI (planned)
+## AI
 
-AI will operate the CMS through **controlled tools**, never raw database access
-and never raw HTML.
+### The schema is the contract
+
+The central idea: **the AI does not return JSON we then validate — it is
+constrained to a schema it cannot violate.**
+
+`src/lib/ai/schema.ts` generates a JSON Schema from `BLOCK_DEFINITIONS`, the
+same pure-data file that drives the renderer and the properties panel. The
+provider enforces that schema *during* generation, so a malformed page is not a
+failure case we recover from; it is a state the model cannot reach.
 
 ```
-User prompt
-    ↓
-Server-side AI client        ← API key lives here, and only here
-    ↓
-Structured tool request      e.g. { action: "update_component", ... }
-    ↓
-Validation                   Does this component exist? Are the props legal?
-    ↓
-Application logic
-    ↓
-Database
+BLOCK_DEFINITIONS  ──┬──▶  renderer          (how to draw it)
+                     ├──▶  properties panel  (how to edit it)
+                     └──▶  AI JSON Schema    (what may be produced)
 ```
 
-Planned tools: `createPage`, `updatePage`, `addComponent`, `updateComponent`,
-`deleteComponent`, `moveComponent`, `generateContent`.
+Adding a component to `schema.ts` therefore teaches the AI about it with no
+further work — and the AI cannot invent props that were never declared.
 
-Three rules that will not be relaxed:
+Two schema-generation details that matter:
 
-1. **The API key never reaches the browser.** No `NEXT_PUBLIC_` prefix. The
-   browser calls our API route; our server calls the provider.
-2. **Every AI response is validated before it is applied.** A malformed or
-   hostile response is rejected, not stored.
-3. **AI never executes arbitrary code or SQL.** It requests named operations
-   with typed arguments; our code decides whether to carry them out.
+- **Every object sets `additionalProperties: false`.** Structured outputs
+  reject a schema that misses this at any nesting level, so `test:blocks` walks
+  the entire generated tree rather than spot-checking the root.
+- **Component `id`s are not in the schema.** Asking a model to invent unique
+  identifiers reliably produces duplicates, and it has no reason to care what
+  they are. Ids are assigned server-side by `parsePageDocument`.
 
-Context sent to the model is scoped deliberately — project name and
-description, the current page structure, and the selected component. Not the
-whole database.
+### The pipeline
+
+```
+User prompt + project/page context (assembled server-side)
+    ↓
+Provider call, constrained by the generated JSON Schema   ← shape guaranteed
+    ↓
+parsePageDocument + normalizeProps                        ← values re-checked
+    ↓
+Editor state — NOT the database
+    ↓
+The person reviews, edits, and presses Save
+```
+
+The result goes to the editor, never straight to storage. An AI that silently
+overwrites your page is a worse tool than one that proposes and waits.
+
+The generated document still goes through the same repair layer the editor and
+database use. A guarantee from someone else's service is not the same as a
+check of our own.
+
+### Where the key lives
+
+`src/lib/ai/provider.ts` starts with `import "server-only"`. Any `"use client"`
+file that imports it — directly or transitively — becomes a **build error**.
+That turns "don't leak the API key" from a rule someone has to remember into
+something the compiler enforces.
+
+The settings page reads the full settings on the server and hands the client
+`PublicAiSettings`: provider, model, whether a key exists, and a masked form
+(`sk-ant-…0000`). The key itself stops at the server boundary.
+
+| Source | Precedence | Notes |
+| ------ | ---------- | ----- |
+| `AI_API_KEY` env var | Wins | Lets you run without ever writing a key to the database |
+| `AiSetting` table | Fallback | Plain text. Self-hosted — anyone with database access can read it. |
+
+`AiSetting` is its own table rather than columns on `Project` for a reason:
+every admin page loads the project on render, and a key stored there would be
+pulled into memory on every request that has nothing to do with AI.
+
+The client is constructed per request rather than cached, so a key changed in
+Settings takes effect immediately instead of after a restart.
+
+### Prompts carry judgement, not syntax
+
+`src/lib/ai/prompts.ts` contains no instructions about JSON, no reminders to
+close brackets, no threats about output format — the schema handles all of
+that. The prompt's job is the part a schema cannot express: section ordering,
+background rhythm, writing real copy instead of placeholders, and not
+fabricating statistics or customer names.
+
+### Still to come (Phase 8)
+
+Editing one selected component. The schema generator already exposes
+`buildComponentPropsJsonSchema(type)` for it, and `operations.ts` already has
+`updateComponentProps` — so the AI will go through the exact same code path the
+editor uses, and cannot make a change of a shape you could not make by hand.
 
 ---
 
@@ -418,4 +472,9 @@ repairs the server made.
 | Editor operations as pure functions         | The AI reuses the exact same code path in Phases 7–8                          |
 | Re-parse the document on save               | The client's copy may be stale or tampered with                               |
 | Reorder by buttons, not drag-and-drop       | Buttons are reliable and accessible; DnD is a later refinement                |
+| Constrain AI output with a schema           | Malformed output becomes unreachable rather than something to recover from    |
+| Generate the AI schema from block definitions | Renderer, editor, and AI cannot drift out of sync                          |
+| `import "server-only"` on the AI provider   | Makes an API-key leak a build error, not a code-review responsibility        |
+| AI results land in the editor, not the database | The person reviews before anything is written                            |
+| `AiSetting` as its own table                | Keeps the key out of memory on every unrelated admin request                  |
 | Prisma 7 over pinning to 6                  | Current release; the driver-adapter migration would be unavoidable later      |

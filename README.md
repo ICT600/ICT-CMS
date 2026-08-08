@@ -150,11 +150,30 @@ stop it with the `taskkill` command the message prints.
 
 ## 7. AI configuration
 
-Not implemented yet — arrives in Phase 7.
+Go to **AI** in the sidebar, or `http://localhost:3000/admin/ai`.
 
-The design constraint is fixed already: the API key lives only in server-side
-environment variables and database rows. The browser calls our own API route,
-and our server calls the AI provider. The key is never sent to the client.
+1. Get a key from [console.anthropic.com](https://console.anthropic.com/settings/keys)
+   (it starts with `sk-ant-`)
+2. Paste it into **API key**, choose a model, and **Save settings**
+3. Click **Test connection** — it sends one tiny request and reports the result
+
+| Model | When to use it |
+| ----- | -------------- |
+| Claude Opus 5 | Default. Best page structure and copy. |
+| Claude Sonnet 5 | Faster and cheaper; good for iterating. |
+| Claude Haiku 4.5 | Fastest and cheapest. |
+
+**Where the key goes**
+
+- The browser never receives it. Your browser calls this CMS; this CMS calls
+  Anthropic.
+- It is stored as **plain text in your own PostgreSQL database**. This is a
+  self-hosted CMS — anyone with database access can read it.
+- To avoid storing it at all, set `AI_API_KEY` in `.env.local`. That takes
+  priority over anything saved in the settings screen, and the settings field
+  becomes read-only.
+
+> Changing the model or key takes effect on the next generation — no restart.
 
 ---
 
@@ -211,7 +230,21 @@ prompts for confirmation.
 
 ## 10. Using the AI editor
 
-Not implemented yet — arrives in Phases 7–8.
+Open a page in the editor and click **Generate with AI**. Describe the page in
+a sentence or two, for example:
+
+> Create a services page for an AI logistics company with a hero, six service
+> cards, statistics and a call to action.
+
+The AI returns a structured page, which appears in the editor for you to review
+and adjust. **Nothing is saved until you press Save** — generating never writes
+to the database on its own.
+
+If the page already has sections, generating replaces all of them, and you are
+asked to confirm first.
+
+Editing a single component with AI ("make this hero more premium") arrives in
+Phase 8.
 
 ---
 
@@ -242,6 +275,9 @@ Not implemented yet — arrives in Phases 7–8.
 | `Another next dev server is already running`               | One is already up                  | Use the existing one, or `taskkill /PID <pid> /F`                   |
 | Admin page shows the red error card                        | Database unreachable               | Follow the steps printed on the card                                |
 | `prisma:error … Unique constraint failed` in the terminal  | You reused a page slug             | Expected. Prisma logs it; the form shows "slug already exists"      |
+| `Cannot read properties of undefined (reading 'findUnique')` | Prisma schema changed while `next dev` was running | **Restart the dev server.** The shared client is cached across hot reloads, so it keeps the pre-migration version |
+| `The API key was rejected`                                 | Wrong or expired key               | Re-paste it in **AI** settings; **Test connection** to confirm      |
+| `AI is not configured`                                     | No key saved                       | Add one in **AI** settings                                          |
 
 ---
 
@@ -255,8 +291,8 @@ Not implemented yet — arrives in Phases 7–8.
 | 4     | Pages CRUD                         | Done   |
 | 5     | Structured page components         | Done   |
 | 6     | Visual editor                      | Done   |
-| 7     | AI settings + page generation      | Next   |
-| 8     | AI component editing               | —      |
+| 7     | AI settings + page generation      | Done   |
+| 8     | AI component editing               | Next   |
 | 9     | Responsive preview                 | —      |
 | 10    | Media library                      | —      |
 
