@@ -249,12 +249,87 @@ whole database.
 
 ---
 
-## Renderer (planned)
+## Components and the renderer
 
-One renderer will map page JSON to React components, used by both the editor
-canvas and the public site. Component definitions carry their prop schema, so
-the same definition drives the editor's properties panel, the AI's knowledge of
-what it may set, and the rendered output.
+### One definition, three consumers
+
+`src/lib/blocks/schema.ts` is pure data — no React, no database. Each component
+declares its fields and its defaults once, and three very different consumers
+read from it:
+
+| Consumer | Uses the definition to… |
+| -------- | ----------------------- |
+| Renderer | know what props a component takes |
+| Editor   | build the properties panel automatically (Phase 6) |
+| AI       | know what it is allowed to produce (Phase 7) |
+
+Adding a component means adding a definition plus a React component. The editor
+and the AI pick it up with no further work — and because the definitions are
+the *only* thing accepted, the AI cannot invent props that were never declared.
+
+Definitions are deliberately kept in a React-free file so server-side AI
+validation can import them without pulling in the component tree.
+
+### The block library
+
+`hero`, `heading`, `text`, `button`, `image`, `features`, `stats`,
+`testimonials`, `cta` — nine section-level blocks, each rendering its own
+`<section>`.
+
+Every block shares three style props: `background` (white / neutral / dark /
+accent), `paddingY`, and `align`. `src/components/blocks/section.tsx` maps those
+tokens to classes and inverts button colours on dark backgrounds.
+
+> **Container and Section as insertable, nestable blocks are deferred.** The
+> page tree is flat for now. `ComponentNode.children` and the renderer already
+> handle nesting, so adding them later will not require reshaping stored pages.
+
+Tailwind scans source files for complete class names, so style tokens map to
+full literal class strings in lookup tables. Interpolating — `` `py-${size}` ``
+— compiles to nothing, because the class never appears literally in the source.
+
+### Repair, never throw
+
+`src/lib/blocks/document.ts` treats every input as untrusted `unknown`. The
+stored JSON may have been written by an older version of this app, hand-edited,
+or — from Phase 7 — produced by a language model.
+
+```
+Stored JSON / AI output
+        ↓
+parsePageDocument      unknown types dropped, duplicate ids re-issued
+        ↓
+normalizeProps         per field: coerce, or fall back to the default
+        ↓                          undeclared keys discarded
+PageRenderer
+```
+
+One malformed component must never blank a whole page. `npm run test:blocks`
+covers this: wrong types, invented component types, junk array entries,
+oversized item lists, duplicate ids, and structurally invalid documents.
+
+`normalizeProps` is the single choke point where dynamic data becomes typed
+props. It is what makes AI-generated pages safe to render in Phase 7.
+
+### One renderer, two surfaces
+
+`src/components/renderer.tsx` maps a `PageDocument` to React. The same renderer
+serves the preview and will serve the public site — two renderers would
+eventually disagree, and the preview would stop matching what visitors see.
+
+Blocks are plain presentational components with no hooks or state, so they
+render on the server for the public site and in the browser for the editor
+canvas without modification.
+
+The renderer's unknown-type fallback guards a real failure mode: a definition
+added to `schema.ts` without a matching entry in `registry.tsx`. It renders a
+visible placeholder rather than crashing.
+
+### Preview
+
+`/preview/[id]` sits outside `/admin` so no sidebar or topbar is in the layout —
+what you see is the page itself. Phase 9 turns its slim top bar into the
+desktop/tablet/mobile switcher.
 
 ---
 
@@ -271,4 +346,7 @@ what it may set, and the rendered output.
 | `force-dynamic` on `/admin`                 | Admin screens must never serve build-time data                                |
 | Hand-written validation, no schema library  | Three fields do not justify one; revisit for AI responses (Phase 7)           |
 | Bound action arguments, not hidden inputs   | A record id sitting in the DOM can be swapped by the client                   |
+| Definitions in a React-free file            | Server-side AI validation imports them without the component tree             |
+| Flat page tree; nesting deferred            | Containers complicate drag-and-drop; the node shape already allows it later   |
+| Repair malformed input instead of throwing  | One bad component must not blank an entire page                               |
 | Prisma 7 over pinning to 6                  | Current release; the driver-adapter migration would be unavoidable later      |

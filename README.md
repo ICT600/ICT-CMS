@@ -201,6 +201,8 @@ Not implemented yet — arrives in Phases 7–8.
 | `npm run db:studio`  | Open a database browser at `localhost:5555`               |
 | `npm run db:test`    | Verify the database connection end to end                 |
 | `npm run db:seed`    | Create a demo project (no-op if one exists)               |
+| `npm run db:demo`    | Create a page containing every component type             |
+| `npm run test:blocks`| Check the component schema repairs malformed input        |
 
 ---
 
@@ -228,8 +230,8 @@ Not implemented yet — arrives in Phases 7–8.
 | 2     | PostgreSQL + Prisma                | Done   |
 | 3     | Admin dashboard shell              | Done   |
 | 4     | Pages CRUD                         | Done   |
-| 5     | Structured page components         | Next   |
-| 6     | Visual editor                      | —      |
+| 5     | Structured page components         | Done   |
+| 6     | Visual editor                      | Next   |
 | 7     | AI settings + page generation      | —      |
 | 8     | AI component editing               | —      |
 | 9     | Responsive preview                 | —      |

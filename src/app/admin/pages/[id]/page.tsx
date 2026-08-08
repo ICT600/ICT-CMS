@@ -1,10 +1,15 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 
 import { updatePageAction } from "@/app/admin/pages/actions";
 import { DeletePageButton } from "@/components/admin/delete-page-button";
 import { PageForm } from "@/components/admin/page-form";
+import { buttonStyles } from "@/components/ui/button";
 import { Card, PageHeader } from "@/components/ui/card";
+import { Icon } from "@/components/ui/icon";
+import { countComponents, parsePageDocument } from "@/lib/blocks/document";
+import { getDefinition } from "@/lib/blocks/schema";
 import { db } from "@/lib/db";
 
 export const metadata: Metadata = { title: "Edit page" };
@@ -23,18 +28,29 @@ export default async function EditPagePage(
   // instead of sitting in a hidden input the browser could tamper with.
   const action = updatePageAction.bind(null, page.id);
 
-  const componentCount = Array.isArray(
-    (page.content as { children?: unknown[] })?.children
-  )
-    ? (page.content as { children: unknown[] }).children.length
-    : 0;
+  // Parse rather than trust: the stored JSON is normalised against the current
+  // component definitions, so a stale or hand-edited row still reads cleanly.
+  const document = parsePageDocument(page.content);
+  const componentCount = countComponents(document);
 
   return (
     <div className="max-w-2xl">
       <PageHeader
         title={page.title}
         description="Edit this page's title, URL and publish status."
-        action={<DeletePageButton id={page.id} title={page.title} />}
+        action={
+          <div className="flex items-center gap-2">
+            <Link
+              href={`/preview/${page.id}`}
+              target="_blank"
+              className={buttonStyles.secondary}
+            >
+              <Icon name="external" className="size-3.5" />
+              Preview
+            </Link>
+            <DeletePageButton id={page.id} title={page.title} />
+          </div>
+        }
       />
 
       <PageForm
@@ -55,9 +71,32 @@ export default async function EditPagePage(
             : `${componentCount} component${componentCount === 1 ? "" : "s"}.`}{" "}
           The visual editor arrives in Phase 6.
         </p>
-        <pre className="mt-4 max-h-64 overflow-auto rounded-lg bg-neutral-50 p-3 font-mono text-xs text-neutral-600">
-          {JSON.stringify(page.content, null, 2)}
-        </pre>
+        {document.children.length > 0 ? (
+          <ul className="mt-4 space-y-1.5">
+            {document.children.map((node) => (
+              <li
+                key={node.id}
+                className="flex items-center justify-between gap-3 rounded-lg border border-neutral-200 px-3 py-2 text-sm"
+              >
+                <span className="font-medium text-neutral-800">
+                  {getDefinition(node.type)?.label ?? node.type}
+                </span>
+                <code className="font-mono text-xs text-neutral-400">
+                  {node.id}
+                </code>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        <details className="mt-4">
+          <summary className="cursor-pointer text-xs text-neutral-500">
+            Show page JSON
+          </summary>
+          <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-neutral-50 p-3 font-mono text-xs text-neutral-600">
+            {JSON.stringify(document, null, 2)}
+          </pre>
+        </details>
       </Card>
     </div>
   );
