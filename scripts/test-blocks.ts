@@ -376,6 +376,77 @@ check(
   parsedFromSchemaShape.children.every((n) => n.id.startsWith(`${n.type}-`))
 );
 
+console.log("\n10. AI single-component edit schema\n");
+
+for (const definition of BLOCK_DEFINITIONS) {
+  const schema = buildComponentPropsJsonSchema(definition.type) as SchemaNode;
+
+  check(
+    `${definition.type}: edit schema covers exactly the declared fields`,
+    JSON.stringify(Object.keys(schema.properties ?? {}).sort()) ===
+      JSON.stringify(definition.fields.map((f) => f.name).sort()),
+    Object.keys(schema.properties ?? {})
+  );
+
+  check(
+    `${definition.type}: edit schema is closed`,
+    schema.additionalProperties === false
+  );
+}
+
+const editOpenObjects: string[] = [];
+everyObjectIsClosed(
+  buildComponentPropsJsonSchema("features") as SchemaNode,
+  "features",
+  editOpenObjects
+);
+check(
+  "nested item objects in an edit schema are closed",
+  editOpenObjects.length === 0,
+  editOpenObjects
+);
+
+// The whole safety story for AI editing rests on this: whatever the model
+// returns is run back through the same normaliser a hand edit uses. Simulate
+// a response that is schema-shaped but semantically wrong.
+const heroDefinition = getDefinition("hero")!;
+const aiReply = normalizeProps(heroDefinition, {
+  heading: "Premium heading",
+  description: "Refined copy.",
+  buttonText: "Get started",
+  buttonUrl: "/contact",
+  background: "gold", // not one of our options
+  paddingY: "xl",
+  align: "center",
+});
+check(
+  "an out-of-range value from AI is repaired, not stored",
+  aiReply.background === "neutral",
+  aiReply.background
+);
+check("valid AI values survive", aiReply.heading === "Premium heading");
+check(
+  "AI output keeps exactly the declared prop set",
+  JSON.stringify(Object.keys(aiReply).sort()) ===
+    JSON.stringify(heroDefinition.fields.map((f) => f.name).sort())
+);
+
+// Replacing every prop at once (what the AI assistant and its undo do) must
+// behave the same as a hand edit.
+const beforeEdit = parsePageDocument({
+  type: "page",
+  children: [{ id: "h1", type: "hero", props: { heading: "Original" } }],
+});
+const afterEdit = updateComponentProps(beforeEdit, "h1", aiReply);
+check(
+  "replacing all props goes through the same update path",
+  findComponent(afterEdit, "h1")?.props.heading === "Premium heading"
+);
+check(
+  "the original document is untouched by an AI edit",
+  findComponent(beforeEdit, "h1")?.props.heading === "Original"
+);
+
 console.log(`\n${passed} passed, ${failed} failed\n`);
 
 if (failed > 0) process.exitCode = 1;

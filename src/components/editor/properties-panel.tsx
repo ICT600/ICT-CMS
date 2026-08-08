@@ -1,5 +1,6 @@
 "use client";
 
+import { AiComponentEditor } from "@/components/editor/ai-component-editor";
 import { FieldInput } from "@/components/editor/field-input";
 import { getDefinition, type ComponentNode } from "@/lib/blocks/schema";
 
@@ -11,11 +12,17 @@ import { getDefinition, type ComponentNode } from "@/lib/blocks/schema";
  * `definition.fields` and asks FieldInput to draw each one.
  */
 export function PropertiesPanel({
+  pageId,
   node,
   onChange,
+  onReplaceProps,
 }: {
+  pageId: string;
   node: ComponentNode | null;
+  /** A single field changed by hand. */
   onChange: (changes: Record<string, unknown>) => void;
+  /** The whole prop set replaced at once, by AI or by undo. */
+  onReplaceProps: (props: Record<string, unknown>) => void;
 }) {
   if (!node) {
     return (
@@ -58,6 +65,17 @@ export function PropertiesPanel({
           />
         ))}
       </div>
+
+      {/*
+        key={node.id} remounts the assistant when the selection changes, so its
+        draft text, error, and undo buffer reset without an effect.
+      */}
+      <AiComponentEditor
+        key={node.id}
+        pageId={pageId}
+        node={node}
+        onApply={onReplaceProps}
+      />
     </div>
   );
 }

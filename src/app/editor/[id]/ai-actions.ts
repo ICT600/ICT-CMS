@@ -1,8 +1,34 @@
 "use server";
 
+import { editComponentProps } from "@/lib/ai/edit";
 import { generatePageDocument } from "@/lib/ai/generate";
+import type { PageContext } from "@/lib/ai/prompts";
 import { db } from "@/lib/db";
 import type { PageDocument } from "@/lib/blocks/schema";
+
+/**
+ * Load the context the AI is given, from the page id alone.
+ *
+ * Assembled here rather than accepted from the browser, so a request cannot
+ * claim to be editing a different project than it is.
+ */
+async function loadContext(
+  pageId: string
+): Promise<PageContext | null> {
+  const page = await db.page.findUnique({
+    where: { id: pageId },
+    include: { project: true },
+  });
+
+  if (!page) return null;
+
+  return {
+    projectName: page.project.name,
+    projectDescription: page.project.description,
+    pageTitle: page.title,
+    pageSlug: page.slug,
+  };
+}
 
 export type GeneratePageState =
   | { status: "idle" }
@@ -29,21 +55,13 @@ export async function generatePageAction(
   pageId: string,
   instruction: string
 ): Promise<GeneratePageState> {
-  const page = await db.page.findUnique({
-    where: { id: pageId },
-    include: { project: true },
-  });
+  const context = await loadContext(pageId);
 
-  if (!page) {
+  if (!context) {
     return { status: "error", message: "This page no longer exists." };
   }
 
-  const result = await generatePageDocument(instruction, {
-    projectName: page.project.name,
-    projectDescription: page.project.description,
-    pageTitle: page.title,
-    pageSlug: page.slug,
-  });
+  const result = await generatePageDocument(instruction, context);
 
   if (!result.ok) {
     return { status: "error", message: result.message };
@@ -55,4 +73,39 @@ export async function generatePageAction(
     componentCount: result.document.children.length,
     usage: result.usage,
   };
+}
+
+export type EditComponentState =
+  | { status: "error"; message: string }
+  | { status: "success"; props: Record<string, unknown> };
+
+/**
+ * Ask the AI to change one component.
+ *
+ * The component's current props come from the browser rather than the
+ * database, because the editor may be holding unsaved changes and it is the
+ * on-screen version the person means. That is fine: the type is checked
+ * against our definitions, and the props are normalised both before they are
+ * sent and after they come back.
+ *
+ * Like generation, the result is returned rather than saved.
+ */
+export async function editComponentAction(
+  pageId: string,
+  node: { type: string; props: Record<string, unknown> },
+  instruction: string
+): Promise<EditComponentState> {
+  const context = await loadContext(pageId);
+
+  if (!context) {
+    return { status: "error", message: "This page no longer exists." };
+  }
+
+  const result = await editComponentProps(instruction, node, context);
+
+  if (!result.ok) {
+    return { status: "error", message: result.message };
+  }
+
+  return { status: "success", props: result.props };
 }

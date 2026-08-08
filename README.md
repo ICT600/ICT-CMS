@@ -243,8 +243,24 @@ to the database on its own.
 If the page already has sections, generating replaces all of them, and you are
 asked to confirm first.
 
-Editing a single component with AI ("make this hero more premium") arrives in
-Phase 8.
+### Editing one component with AI
+
+Select a section on the canvas. At the bottom of the properties panel is an
+**Ask AI** box that acts on just that component.
+
+| Action | How |
+| ------ | --- |
+| Ask | Type an instruction and press **Enter** (Shift+Enter for a newline) |
+| Quick actions | *Make this more premium*, *Make the copy shorter*, *Make it more direct* |
+| Undo | **Undo AI change** restores the props from before the last AI edit |
+
+The AI only ever receives that one component's properties plus the project and
+page context — not the whole page, and not the database. Its answer is
+constrained to exactly the properties that component declares, so it cannot
+add, rename, or invent a field.
+
+As with generation, changes land in the editor and are saved only when you
+press **Save**.
 
 ---
 
@@ -292,8 +308,8 @@ Phase 8.
 | 5     | Structured page components         | Done   |
 | 6     | Visual editor                      | Done   |
 | 7     | AI settings + page generation      | Done   |
-| 8     | AI component editing               | Next   |
-| 9     | Responsive preview                 | —      |
+| 8     | AI component editing               | Done   |
+| 9     | Responsive preview                 | Next   |
 | 10    | Media library                      | —      |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how the pieces fit together.

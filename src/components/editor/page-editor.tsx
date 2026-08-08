@@ -119,6 +119,18 @@ export function PageEditor({
     applyEdit(updateComponentProps(document, selectedId, changes));
   }
 
+  /**
+   * Replace every prop at once — used by the AI assistant and its undo.
+   *
+   * It goes through the same `updateComponentProps` a hand edit uses, which
+   * re-normalises against the component definition. An AI change cannot take a
+   * shape you could not have produced yourself.
+   */
+  function handleReplaceProps(props: Record<string, unknown>) {
+    if (!selectedId) return;
+    applyEdit(updateComponentProps(document, selectedId, props));
+  }
+
   function handleDuplicate(id: string) {
     const result = duplicateComponent(document, id);
     applyEdit(result.document);
@@ -226,7 +238,12 @@ export function PageEditor({
         </main>
 
         <aside className="hidden w-80 shrink-0 border-l border-neutral-200 bg-white lg:block">
-          <PropertiesPanel node={selectedNode} onChange={handleUpdateProps} />
+          <PropertiesPanel
+            pageId={pageId}
+            node={selectedNode}
+            onChange={handleUpdateProps}
+            onReplaceProps={handleReplaceProps}
+          />
         </aside>
       </div>
 

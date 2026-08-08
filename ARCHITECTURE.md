@@ -294,12 +294,54 @@ that. The prompt's job is the part a schema cannot express: section ordering,
 background rhythm, writing real copy instead of placeholders, and not
 fabricating statistics or customer names.
 
-### Still to come (Phase 8)
+### Editing one component
 
-Editing one selected component. The schema generator already exposes
-`buildComponentPropsJsonSchema(type)` for it, and `operations.ts` already has
-`updateComponentProps` — so the AI will go through the exact same code path the
-editor uses, and cannot make a change of a shape you could not make by hand.
+The assistant lives at the bottom of the properties panel, not in a separate
+dialog — so "change this by hand" and "ask AI to change this" sit side by side
+on the same thing, and the assistant needs no separate notion of what is
+selected.
+
+```
+Selected component + instruction
+    ↓
+buildComponentPropsJsonSchema(type)     ← only that type's props exist
+    ↓
+normalizeProps  (before sending)
+    ↓
+Provider call, constrained by the schema
+    ↓
+normalizeProps  (after receiving)
+    ↓
+updateComponentProps                    ← the same function a hand edit uses
+```
+
+Three properties fall out of this:
+
+**The AI cannot make a change you could not make by hand.** Both paths end at
+`updateComponentProps`, which re-normalises against the component definition.
+There is no AI-only route into the document.
+
+**Context is scoped deliberately.** The model sees the project name and
+description, the page title and slug, and the one component's current props.
+Not the rest of the page, and not the database.
+
+**The component type is checked, not assumed.** It arrives from the browser, so
+an unknown type is refused before a request is made.
+
+Props are normalised in *both* directions. Sending malformed input would waste
+a request; trusting the reply would defeat the point of having a repair layer.
+
+The previous props are kept in component state for one-click undo. The
+assistant is rendered with `key={node.id}`, so changing selection remounts it
+and the undo buffer resets — applying one component's saved props to another
+would write the wrong values.
+
+### Still to come
+
+A change-plan step for instructions that would affect several components at
+once ("redesign this whole page"). Today the assistant is deliberately
+single-component: it is the simplest thing that is safe, and the spec allows
+starting there.
 
 ---
 
@@ -477,4 +519,7 @@ repairs the server made.
 | `import "server-only"` on the AI provider   | Makes an API-key leak a build error, not a code-review responsibility        |
 | AI results land in the editor, not the database | The person reviews before anything is written                            |
 | `AiSetting` as its own table                | Keeps the key out of memory on every unrelated admin request                  |
+| AI edits share `updateComponentProps`       | No AI-only path into the document; a change must be one you could make by hand |
+| Assistant inside the properties panel       | It acts on the selection, so it needs no separate notion of context           |
+| `key={node.id}` instead of a reset effect   | Remounting resets draft text and the undo buffer without an effect            |
 | Prisma 7 over pinning to 6                  | Current release; the driver-adapter migration would be unavoidable later      |
