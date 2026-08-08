@@ -447,6 +447,55 @@ check(
   findComponent(beforeEdit, "h1")?.props.heading === "Original"
 );
 
+console.log("\n11. Responsive visibility\n");
+
+for (const definition of BLOCK_DEFINITIONS) {
+  check(
+    `${definition.type}: declares a visibility field`,
+    definition.fields.some((f) => f.name === "visibility")
+  );
+}
+
+const visibilityField = getDefinition("hero")!.fields.find(
+  (f) => f.name === "visibility"
+);
+check(
+  "visibility offers all / hideOnMobile / mobileOnly",
+  visibilityField?.type === "select" &&
+    JSON.stringify(visibilityField.options.map((o) => o.value)) ===
+      JSON.stringify(["all", "hideOnMobile", "mobileOnly"])
+);
+
+// Pages stored before this field existed must keep working and default to
+// being shown, not hidden.
+const legacyPage = parsePageDocument({
+  type: "page",
+  children: [{ id: "old", type: "hero", props: { heading: "From before" } }],
+});
+check(
+  "a page saved before visibility existed defaults to 'all'",
+  findComponent(legacyPage, "old")?.props.visibility === "all",
+  findComponent(legacyPage, "old")?.props.visibility
+);
+check(
+  "and its existing props are untouched",
+  findComponent(legacyPage, "old")?.props.heading === "From before"
+);
+
+check(
+  "an invalid visibility value falls back to 'all'",
+  findComponent(
+    updateComponentProps(legacyPage, "old", { visibility: "only-on-fridays" }),
+    "old"
+  )?.props.visibility === "all"
+);
+
+check(
+  "visibility reaches the AI schema as an enum",
+  JSON.stringify(propsSchemaFor("hero")?.properties?.visibility?.enum) ===
+    JSON.stringify(["all", "hideOnMobile", "mobileOnly"])
+);
+
 console.log(`\n${passed} passed, ${failed} failed\n`);
 
 if (failed > 0) process.exitCode = 1;

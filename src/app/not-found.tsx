@@ -1,26 +1,21 @@
 import Link from "next/link";
 
-/**
- * Temporary public home page.
- *
- * The real public site renders pages from the database via a catch-all route.
- * Until that exists, this is a placeholder that points at the admin panel.
- */
-export default function Home() {
+export default function NotFound() {
   return (
     <main className="grid min-h-screen place-items-center bg-neutral-50 px-6">
       <div className="text-center">
-        <h1 className="text-2xl font-semibold tracking-tight text-neutral-900">
-          AI CMS
+        <p className="font-mono text-sm text-neutral-400">404</p>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-neutral-900">
+          Page not found
         </h1>
         <p className="mt-2 text-sm text-neutral-500">
-          The public site is not built yet.
+          This page does not exist, or it has not been published yet.
         </p>
         <Link
-          href="/admin"
+          href="/"
           className="mt-6 inline-block rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-neutral-700"
         >
-          Open dashboard
+          Go to the homepage
         </Link>
       </div>
     </main>

@@ -23,10 +23,12 @@
 export const BACKGROUNDS = ["white", "neutral", "dark", "accent"] as const;
 export const PADDINGS = ["none", "sm", "md", "lg", "xl"] as const;
 export const ALIGNMENTS = ["left", "center"] as const;
+export const VISIBILITIES = ["all", "hideOnMobile", "mobileOnly"] as const;
 
 export type Background = (typeof BACKGROUNDS)[number];
 export type Padding = (typeof PADDINGS)[number];
 export type Alignment = (typeof ALIGNMENTS)[number];
+export type Visibility = (typeof VISIBILITIES)[number];
 
 // ---------------------------------------------------------------------------
 // Field types - how the editor renders an input for each prop
@@ -126,12 +128,38 @@ const alignField: PropField = {
   ],
 };
 
-const styleFields: PropField[] = [backgroundField, paddingField, alignField];
+/**
+ * Per-component responsive control.
+ *
+ * The blocks are already responsive by default - grids collapse, type and
+ * padding scale - so what is actually missing is the editorial decision that a
+ * given section does not belong on a phone at all. That is one field rather
+ * than a desktop/tablet/mobile value for every property, which would triple
+ * the properties panel for a much smaller gain.
+ */
+const visibilityField: PropField = {
+  name: "visibility",
+  label: "Show on",
+  type: "select",
+  options: [
+    { value: "all", label: "All devices" },
+    { value: "hideOnMobile", label: "Hide on mobile" },
+    { value: "mobileOnly", label: "Mobile only" },
+  ],
+};
+
+const styleFields: PropField[] = [
+  backgroundField,
+  paddingField,
+  alignField,
+  visibilityField,
+];
 
 const styleDefaults = {
   background: "white",
   paddingY: "lg",
   align: "left",
+  visibility: "all",
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -159,6 +187,7 @@ export const BLOCK_DEFINITIONS: ComponentDefinition[] = [
       background: "neutral",
       paddingY: "xl",
       align: "center",
+      visibility: "all",
     },
   },
 
@@ -386,6 +415,7 @@ export const BLOCK_DEFINITIONS: ComponentDefinition[] = [
       background: "accent",
       paddingY: "lg",
       align: "center",
+      visibility: "all",
     },
   },
 ];

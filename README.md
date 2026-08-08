@@ -139,7 +139,7 @@ npm run dev
 
 | URL                             | What it is                     |
 | ------------------------------- | ------------------------------ |
-| `http://localhost:3000`         | Public site (placeholder)      |
+| `http://localhost:3000`         | Your public site               |
 | `http://localhost:3000/admin`   | Admin dashboard                |
 
 Next.js allows only one dev server per project directory. If you see
@@ -264,6 +264,40 @@ press **Save**.
 
 ---
 
+## 10a. Previewing on different devices
+
+**Preview** (from the editor or the pages list) has a **Desktop / Tablet /
+Mobile** switcher.
+
+The page renders inside an iframe, which gives it its own viewport — so
+switching device genuinely crosses CSS breakpoints. A three-column grid really
+does become one column at 390px, exactly as it will on a phone.
+
+> The editor canvas itself has no device switcher. Narrowing a panel inside the
+> same window would change the layout width *without* crossing a breakpoint, so
+> it would show you something a real phone never renders. Use Preview.
+
+Each section also has a **Show on** setting: *All devices*, *Hide on mobile*, or
+*Mobile only*.
+
+## 10b. Your public site
+
+Published pages are served from the site root:
+
+| Page slug | Public URL |
+| --------- | ---------- |
+| `home`    | `/` and `/home` |
+| `about`   | `/about` |
+| `services`| `/services` |
+
+Only **Published** pages appear. A draft returns 404, which is what "draft"
+should mean — there is no secret URL to leak.
+
+`/admin`, `/editor` and `/preview` always win over a page slug, and `admin`,
+`api` and `_next` are rejected as slugs, so a page can never shadow the CMS.
+
+---
+
 ## 11. Database commands
 
 | Command              | What it does                                              |
@@ -309,7 +343,7 @@ press **Save**.
 | 6     | Visual editor                      | Done   |
 | 7     | AI settings + page generation      | Done   |
 | 8     | AI component editing               | Done   |
-| 9     | Responsive preview                 | Next   |
-| 10    | Media library                      | —      |
+| 9     | Responsive preview + public site   | Done   |
+| 10    | Media library                      | Next   |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how the pieces fit together.

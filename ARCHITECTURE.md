@@ -421,11 +421,68 @@ The renderer's unknown-type fallback guards a real failure mode: a definition
 added to `schema.ts` without a matching entry in `registry.tsx`. It renders a
 visible placeholder rather than crashing.
 
-### Preview
+### Preview and the device switcher
 
-`/preview/[id]` sits outside `/admin` so no sidebar or topbar is in the layout —
-what you see is the page itself. Phase 9 turns its slim top bar into the
-desktop/tablet/mobile switcher.
+`/preview/[id]` sits outside `/admin` so no sidebar or topbar is in the layout,
+and renders the page inside an **iframe** pointed at `/preview/[id]/frame`.
+
+The iframe is the mechanism, not an implementation detail. **CSS media queries
+respond to the viewport, and an iframe has its own.** Narrowing a plain `<div>`
+would change the layout width without ever crossing a breakpoint, so `sm:` and
+`lg:` rules would stay on their desktop side — the preview would look narrow
+and behave wide, quietly lying about what a phone shows.
+
+| Mode | Width |
+| ---- | ----- |
+| Desktop | Full |
+| Tablet | 768px |
+| Mobile | 390px |
+
+There is deliberately **no device switcher on the editor canvas**. The canvas
+must stay interactive for selection, so it cannot be an iframe — and a
+container-narrowing version would show a layout no real device renders. Being
+absent is better than being wrong.
+
+### Component-level responsive control
+
+Every block declares a `visibility` prop: `all`, `hideOnMobile`, `mobileOnly`.
+
+The blocks are already responsive by default — grids collapse, type and padding
+scale — so the gap was not "make this heading smaller on mobile" but the
+editorial decision that a section does not belong on a phone at all. One field
+covers that. A desktop/tablet/mobile value for *every* property would triple
+the properties panel for a much smaller gain, and the spec explicitly allows
+starting with basic responsive properties.
+
+It is applied by the **renderer**, not by each block: which devices a section
+appears on is a property of the document, not of how a block draws itself. That
+also meant adding it touched one file instead of nine. The wrapper element only
+exists when visibility is not `all`.
+
+Pages saved before the field existed default to `all` — `normalizeProps` fills
+it in, so old content is shown rather than hidden.
+
+### The public site
+
+`src/app/[[...slug]]/page.tsx` — one optional catch-all serves `/` and every
+published page. `/` resolves to the page whose slug is `home`.
+
+Three things keep it safe:
+
+- **Static segments beat a catch-all** in Next.js routing, so `/admin`,
+  `/editor` and `/preview` resolve to their own routes and are never treated as
+  page slugs.
+- **`admin`, `api` and `_next` are rejected as slugs** when a page is created,
+  so a page cannot be made that would shadow the CMS.
+- **Only `PUBLISHED` pages resolve.** A draft is indistinguishable from a
+  missing page — 404, no secret URL.
+
+It renders through the same `PageRenderer` as the preview, so what you approve
+is what visitors get.
+
+Currently `force-dynamic`: correctness first, since a published page must never
+serve a stale copy after an edit. Caching this route with revalidate-on-save is
+a worthwhile V2 change and the only place in the app where it would matter.
 
 ---
 
@@ -522,4 +579,8 @@ repairs the server made.
 | AI edits share `updateComponentProps`       | No AI-only path into the document; a change must be one you could make by hand |
 | Assistant inside the properties panel       | It acts on the selection, so it needs no separate notion of context           |
 | `key={node.id}` instead of a reset effect   | Remounting resets draft text and the undo buffer without an effect            |
+| Device preview via iframe, not a narrow div | Only a real viewport crosses CSS breakpoints                                  |
+| No device switcher on the editor canvas     | The canvas must stay interactive, so it can't be an iframe — and a fake one lies |
+| One `visibility` field, not per-breakpoint values | Blocks are already responsive; the missing piece was "not on phones at all" |
+| Visibility applied in the renderer          | It's a document property, not block styling — and it touched one file, not nine |
 | Prisma 7 over pinning to 6                  | Current release; the driver-adapter migration would be unavoidable later      |

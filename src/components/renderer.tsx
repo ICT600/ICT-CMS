@@ -1,6 +1,12 @@
 import { getBlockComponent } from "@/components/blocks/registry";
+import { VISIBILITY_CLASSES } from "@/components/blocks/section";
 import { normalizeProps } from "@/lib/blocks/document";
-import { getDefinition, type ComponentNode, type PageDocument } from "@/lib/blocks/schema";
+import {
+  getDefinition,
+  type ComponentNode,
+  type PageDocument,
+  type Visibility,
+} from "@/lib/blocks/schema";
 
 /**
  * Turns a page document into React.
@@ -40,7 +46,19 @@ export function NodeRenderer({ node }: { node: ComponentNode }) {
     return <UnknownBlock type={node.type} />;
   }
 
-  return <>{Component(normalizeProps(definition, node.props))}</>;
+  const props = normalizeProps(definition, node.props);
+  const visibility = (props.visibility as Visibility) ?? "all";
+
+  // Applied here rather than inside each block: which devices a section
+  // appears on is a property of the document, not of how the block draws
+  // itself. The wrapper only exists when it has something to do.
+  if (visibility === "all") {
+    return <>{Component(props)}</>;
+  }
+
+  return (
+    <div className={VISIBILITY_CLASSES[visibility]}>{Component(props)}</div>
+  );
 }
 
 function UnknownBlock({ type }: { type: string }) {

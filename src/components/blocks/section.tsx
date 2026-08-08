@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 
-import type { Alignment, Background, Padding } from "@/lib/blocks/schema";
+import type {
+  Alignment,
+  Background,
+  Padding,
+  Visibility,
+} from "@/lib/blocks/schema";
 
 /**
  * Layout primitives shared by every block.
@@ -29,6 +34,19 @@ const PADDING_CLASSES: Record<Padding, string> = {
 const ALIGN_CLASSES: Record<Alignment, string> = {
   left: "text-left",
   center: "text-center",
+};
+
+/**
+ * Per-component visibility, applied by the renderer rather than by each block.
+ *
+ * Breakpoint-based on purpose: the device preview narrows an iframe's viewport,
+ * and media queries are what respond to that. A container-width trick would
+ * look right in the preview and behave differently on a real phone.
+ */
+export const VISIBILITY_CLASSES: Record<Visibility, string> = {
+  all: "",
+  hideOnMobile: "hidden sm:block",
+  mobileOnly: "sm:hidden",
 };
 
 export function Section({
