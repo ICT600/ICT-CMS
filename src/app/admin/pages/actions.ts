@@ -103,7 +103,10 @@ export async function createPageAction(
 
   // redirect() throws a control-flow signal that Next.js catches, so it must
   // sit OUTSIDE the try/catch above - otherwise our catch would swallow it.
-  redirect(`/admin/pages/${createdId}`);
+  //
+  // Straight into the editor: a page with no content is not much use, so the
+  // next thing you want is to add some.
+  redirect(`/editor/${createdId}`);
 }
 
 export async function updatePageAction(

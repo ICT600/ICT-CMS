@@ -14,6 +14,14 @@ import {
   normalizeProps,
   parsePageDocument,
 } from "../src/lib/blocks/document";
+import {
+  addComponent,
+  deleteComponent,
+  duplicateComponent,
+  findComponent,
+  moveComponent,
+  updateComponentProps,
+} from "../src/lib/blocks/operations";
 import { BLOCK_DEFINITIONS, getDefinition } from "../src/lib/blocks/schema";
 
 let passed = 0;
@@ -136,6 +144,100 @@ check(
   "node without an id gets one",
   typeof noId.children[0]?.id === "string" && noId.children[0].id.startsWith("hero-"),
   noId.children[0]?.id
+);
+
+console.log("\n8. Editor operations\n");
+
+const base = parsePageDocument({
+  type: "page",
+  children: [
+    { id: "one", type: "hero", props: { heading: "First" } },
+    { id: "two", type: "cta", props: { heading: "Second" } },
+  ],
+});
+
+// add
+const added = addComponent(base, "stats", "one");
+check(
+  "addComponent inserts directly below the given component",
+  added.document.children.map((n) => n.type).join(",") === "hero,stats,cta",
+  added.document.children.map((n) => n.type)
+);
+check("addComponent leaves the original untouched", base.children.length === 2);
+check(
+  "addComponent with no anchor appends to the end",
+  addComponent(base, "stats").document.children[2]?.type === "stats"
+);
+check(
+  "addComponent refuses an unknown type",
+  addComponent(base, "carousel-3000").newId === null
+);
+
+// update
+const updated = updateComponentProps(base, "one", { heading: "Changed" });
+check(
+  "updateComponentProps changes the target",
+  findComponent(updated, "one")?.props.heading === "Changed"
+);
+check(
+  "updateComponentProps leaves siblings alone",
+  findComponent(updated, "two")?.props.heading === "Second"
+);
+check(
+  "updateComponentProps repairs an invalid value",
+  findComponent(updateComponentProps(base, "one", { background: "chartreuse" }), "one")
+    ?.props.background === "neutral"
+);
+
+// move
+check(
+  "moveComponent down reorders",
+  moveComponent(base, "one", 1).children.map((n) => n.id).join(",") === "two,one"
+);
+check(
+  "moveComponent past the end is a no-op",
+  moveComponent(base, "two", 1).children.map((n) => n.id).join(",") === "one,two"
+);
+check(
+  "moveComponent past the start is a no-op",
+  moveComponent(base, "one", -1).children.map((n) => n.id).join(",") === "one,two"
+);
+
+// duplicate
+const duplicated = duplicateComponent(base, "one");
+check("duplicateComponent inserts a copy below", duplicated.document.children.length === 3);
+check(
+  "the copy gets a new id",
+  duplicated.document.children[1].id !== "one" &&
+    duplicated.document.children[1].id === duplicated.newId
+);
+check(
+  "the copy keeps the props",
+  duplicated.document.children[1].props.heading === "First"
+);
+
+// The copy must not share prop objects with the original, or editing one
+// would silently change the other.
+const dupItems = duplicateComponent(
+  parsePageDocument({
+    type: "page",
+    children: [{ id: "f", type: "features", props: { items: [{ title: "Shared" }] } }],
+  }),
+  "f"
+);
+const originalItems = dupItems.document.children[0].props.items as { title: string }[];
+const copiedItems = dupItems.document.children[1].props.items as { title: string }[];
+copiedItems[0].title = "Edited copy";
+check("duplicate deep-copies nested items", originalItems[0].title === "Shared", originalItems[0]);
+
+// delete
+check(
+  "deleteComponent removes only the target",
+  deleteComponent(base, "one").children.map((n) => n.id).join(",") === "two"
+);
+check(
+  "deleting a missing id is harmless",
+  deleteComponent(base, "nope").children.length === 2
 );
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

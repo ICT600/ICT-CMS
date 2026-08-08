@@ -181,8 +181,31 @@ are reserved, since a page using them would shadow the CMS's own routes.
 
 **Status** is `Draft` or `Published`. Drafts will not appear on the public site.
 
-Page *content* — the components on the page — is not editable yet. The visual
-editor arrives in Phase 6; until then the edit screen shows the raw page JSON.
+### Editing page content
+
+Click a page title, or **Edit**, to open the visual editor at `/editor/<id>`.
+
+```
+┌───────────┬──────────────────────┬────────────┐
+│ Components│        CANVAS        │ Properties │
+│           │                      │            │
+│ Hero      │  click a section     │ Heading    │
+│ Text      │  to select it        │ Background │
+│ Cards …   │                      │ Padding …  │
+└───────────┴──────────────────────┴────────────┘
+```
+
+| Action | How |
+| ------ | --- |
+| Add     | Click a component on the left. It lands below the selected one, or at the end |
+| Select  | Click a section on the canvas. Click the background to deselect |
+| Edit    | Change fields on the right — the canvas updates as you type |
+| Reorder | ↑ ↓ on the selected section's toolbar |
+| Duplicate / Delete | ⧉ and ✕ on the same toolbar |
+| Save    | **Save**, or `Ctrl+S` |
+
+The editor needs a screen at least 1024px wide. Leaving with unsaved changes
+prompts for confirmation.
 
 ---
 
@@ -231,8 +254,8 @@ Not implemented yet — arrives in Phases 7–8.
 | 3     | Admin dashboard shell              | Done   |
 | 4     | Pages CRUD                         | Done   |
 | 5     | Structured page components         | Done   |
-| 6     | Visual editor                      | Next   |
-| 7     | AI settings + page generation      | —      |
+| 6     | Visual editor                      | Done   |
+| 7     | AI settings + page generation      | Next   |
 | 8     | AI component editing               | —      |
 | 9     | Responsive preview                 | —      |
 | 10    | Media library                      | —      |

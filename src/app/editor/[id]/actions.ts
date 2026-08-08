@@ -1,0 +1,61 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import type { Prisma } from "@/generated/prisma/client";
+import { countComponents, parsePageDocument } from "@/lib/blocks/document";
+import { db } from "@/lib/db";
+import type { PageDocument } from "@/lib/blocks/schema";
+
+export type SaveResult =
+  | { ok: true; document: PageDocument; componentCount: number }
+  | { ok: false; message: string };
+
+/**
+ * Persist the editor's document.
+ *
+ * The client sends its in-memory document, but this action does NOT trust it.
+ * Server Actions are reachable by any POST request, and even our own editor
+ * could send something stale after a schema change. So the payload goes back
+ * through `parsePageDocument` here - unknown component types are dropped and
+ * every prop is re-validated against the current definitions - and it is the
+ * *parsed* result that gets stored.
+ *
+ * The parsed document is returned so the editor can sync its state to exactly
+ * what is now in the database, rather than assuming its own copy was accepted.
+ */
+export async function savePageContentAction(
+  pageId: string,
+  document: unknown
+): Promise<SaveResult> {
+  if (typeof pageId !== "string" || pageId.length === 0) {
+    return { ok: false, message: "Missing page id." };
+  }
+
+  const parsed = parsePageDocument(document);
+
+  try {
+    await db.page.update({
+      where: { id: pageId },
+      data: { content: parsed as unknown as Prisma.InputJsonValue },
+    });
+  } catch (error) {
+    console.error("savePageContentAction failed:", error);
+    return {
+      ok: false,
+      message:
+        "Could not save. Check that the database is running, then try again.",
+    };
+  }
+
+  revalidatePath(`/editor/${pageId}`);
+  revalidatePath(`/admin/pages/${pageId}`);
+  revalidatePath(`/preview/${pageId}`);
+  revalidatePath("/admin/pages");
+
+  return {
+    ok: true,
+    document: parsed,
+    componentCount: countComponents(parsed),
+  };
+}

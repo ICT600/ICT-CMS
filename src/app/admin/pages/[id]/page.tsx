@@ -48,6 +48,9 @@ export default async function EditPagePage(
               <Icon name="external" className="size-3.5" />
               Preview
             </Link>
+            <Link href={`/editor/${page.id}`} className={buttonStyles.primary}>
+              Open editor
+            </Link>
             <DeletePageButton id={page.id} title={page.title} />
           </div>
         }
@@ -69,7 +72,14 @@ export default async function EditPagePage(
           {componentCount === 0
             ? "This page has no components yet."
             : `${componentCount} component${componentCount === 1 ? "" : "s"}.`}{" "}
-          The visual editor arrives in Phase 6.
+          Edit them in the{" "}
+          <Link
+            href={`/editor/${page.id}`}
+            className="font-medium text-neutral-900 underline"
+          >
+            visual editor
+          </Link>
+          .
         </p>
         {document.children.length > 0 ? (
           <ul className="mt-4 space-y-1.5">

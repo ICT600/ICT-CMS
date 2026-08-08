@@ -333,6 +333,71 @@ desktop/tablet/mobile switcher.
 
 ---
 
+## The visual editor
+
+`/editor/[id]`, also outside `/admin` — the editor wants the full window, and
+the admin sidebar, topbar and page padding would all fight it. Same reason
+WordPress opens its block editor as a separate full-screen view.
+
+### One state, one path for every change
+
+```
+        ┌──────────── PageEditor (client) ────────────┐
+        │            document: PageDocument           │
+        └───┬──────────────┬───────────────────┬──────┘
+            │              │                   │
+       Palette          Canvas            Properties
+       onAdd()      onSelect/onMove       onChange()
+            │              │                   │
+            └──────────────┴───────────────────┘
+                           ↓
+              lib/blocks/operations.ts (pure)
+                           ↓
+                  new document → setState
+```
+
+Every panel is a controlled child of one `document` object. Nothing has private
+state that could drift. Every mutation goes through a pure function in
+`operations.ts` — which is deliberately the *same* set the AI gets as tools in
+Phases 7–8 (`addComponent`, `updateComponent`, `deleteComponent`,
+`moveComponent`). A change the AI makes cannot be shaped differently from one
+you make by hand.
+
+`updateComponentProps` re-runs `normalizeProps` on every edit, so an invalid
+value is repaired at the moment it is made rather than at save time.
+
+### The panels build themselves
+
+Neither the palette nor the properties panel knows what a Hero is. The palette
+maps over `BLOCK_DEFINITIONS`; the properties panel walks
+`definition.fields` and asks `FieldInput` to draw each one by *field type*.
+
+Adding a component to `schema.ts` therefore gives it a full editing UI for free
+— and will give the AI access to it for free too.
+
+### The canvas is the real renderer
+
+Each block on the canvas is drawn by the same `NodeRenderer` used by the
+preview and the public site, wrapped in a selection frame. Block components are
+unchanged for editing — which is what keeps "what you edit" identical to "what
+visitors see".
+
+The wrapper sets `pointer-events-none` on the block's contents so a click on
+the hero's button selects the hero instead of navigating away.
+
+### Saving is not trusted
+
+The client posts its in-memory document, but `savePageContentAction` runs it
+back through `parsePageDocument` and stores the *parsed* result. Server Actions
+are reachable by any POST request, and even our own editor could hold a stale
+document after a schema change.
+
+The action returns the parsed document, and the editor replaces its state with
+it — so the editor always shows what is actually in the database, including any
+repairs the server made.
+
+---
+
 ## Decision log
 
 | Decision                                    | Reason                                                                       |
@@ -349,4 +414,8 @@ desktop/tablet/mobile switcher.
 | Definitions in a React-free file            | Server-side AI validation imports them without the component tree             |
 | Flat page tree; nesting deferred            | Containers complicate drag-and-drop; the node shape already allows it later   |
 | Repair malformed input instead of throwing  | One bad component must not blank an entire page                               |
+| Editor at `/editor/[id]`, outside `/admin`  | It needs the full window; the admin layout would fight it                     |
+| Editor operations as pure functions         | The AI reuses the exact same code path in Phases 7–8                          |
+| Re-parse the document on save               | The client's copy may be stale or tampered with                               |
+| Reorder by buttons, not drag-and-drop       | Buttons are reliable and accessible; DnD is a later refinement                |
 | Prisma 7 over pinning to 6                  | Current release; the driver-adapter migration would be unavoidable later      |

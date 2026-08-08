@@ -93,7 +93,7 @@ export default async function AdminPagesPage(
                 >
                   <td className="px-5 py-3">
                     <Link
-                      href={`/admin/pages/${page.id}`}
+                      href={`/editor/${page.id}`}
                       className="font-medium text-neutral-900 hover:underline"
                     >
                       {page.title}
@@ -115,10 +115,16 @@ export default async function AdminPagesPage(
                   <td className="px-5 py-3">
                     <div className="flex justify-end gap-2">
                       <Link
-                        href={`/admin/pages/${page.id}`}
+                        href={`/editor/${page.id}`}
                         className={buttonStyles.secondary}
                       >
                         Edit
+                      </Link>
+                      <Link
+                        href={`/admin/pages/${page.id}`}
+                        className={`${buttonStyles.secondary} hidden sm:inline-flex`}
+                      >
+                        Settings
                       </Link>
                       <DeletePageButton id={page.id} title={page.title} />
                     </div>

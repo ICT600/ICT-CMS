@@ -24,7 +24,12 @@ export function PageRenderer({ document }: { document: PageDocument }) {
   );
 }
 
-function NodeRenderer({ node }: { node: ComponentNode }) {
+/**
+ * Renders one component. Exported so the editor canvas can wrap each block in
+ * its own selection frame while still drawing it through this same code path -
+ * what you edit is exactly what the preview and public site will show.
+ */
+export function NodeRenderer({ node }: { node: ComponentNode }) {
   const definition = getDefinition(node.type);
   const Component = getBlockComponent(node.type);
 
