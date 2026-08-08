@@ -171,6 +171,38 @@ snapshot forever — the dashboard would show whatever the database held during
 The public site will do the opposite: cache aggressively, and invalidate when a
 page is saved.
 
+### Mutations: Server Actions
+
+Writes go through **Server Actions** — functions marked `"use server"` that run
+on the server even when called from browser code. React handles the network
+call, so there is no API route to write and no `fetch` to hand-roll.
+
+```
+<form action={createPageAction}>
+        ↓  React POSTs the form data
+Server Action runs on the server
+        ↓
+Validate  →  Prisma  →  revalidatePath  →  redirect
+```
+
+`src/app/admin/pages/actions.ts` holds the page mutations. Three rules apply to
+every action in the project:
+
+**Validate every input.** Actions are reachable by any POST request, not only
+through our own forms. Nothing from `FormData` is trusted.
+
+**Bind identifiers server-side.** The edit form uses
+`updatePageAction.bind(null, page.id)` rather than a hidden `id` input, so the
+target record cannot be swapped by editing the DOM.
+
+**Return errors, don't throw them.** Actions return a `PageFormState` describing
+what failed and echo back what the user typed. `useActionState` in the form
+renders it inline. Throwing would trip the error boundary and lose their work.
+
+`redirect()` throws a control-flow signal that Next.js catches, so it must be
+called *outside* any `try/catch` around the database call — otherwise our own
+`catch` swallows it and the redirect silently never happens.
+
 ### Error handling
 
 `src/app/admin/error.tsx` is the admin error boundary. If any admin page throws
@@ -237,4 +269,6 @@ what it may set, and the rendered output.
 | Light-only admin UI                         | A dark theme doubles the styling surface before the CMS itself works          |
 | Inline SVG icons                            | Five icons do not justify a dependency                                        |
 | `force-dynamic` on `/admin`                 | Admin screens must never serve build-time data                                |
+| Hand-written validation, no schema library  | Three fields do not justify one; revisit for AI responses (Phase 7)           |
+| Bound action arguments, not hidden inputs   | A record id sitting in the DOM can be swapped by the client                   |
 | Prisma 7 over pinning to 6                  | Current release; the driver-adapter migration would be unavoidable later      |

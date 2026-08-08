@@ -167,7 +167,22 @@ project. It is safe to run repeatedly — it does nothing if a project exists.
 
 ## 9. Creating pages
 
-Not implemented yet — arrives in Phase 4.
+Go to **Pages** in the sidebar, or `http://localhost:3000/admin/pages`.
+
+| Action | How |
+| ------ | --- |
+| Create | **New page** → enter a title (the slug fills itself in) → **Create page** |
+| Edit   | Click a page title, or its **Edit** button |
+| Delete | **Delete** → confirm |
+
+**Slugs** are the page's URL and must be unique within the project: lowercase
+letters, numbers, and single hyphens (`about-us`). `admin`, `api` and `_next`
+are reserved, since a page using them would shadow the CMS's own routes.
+
+**Status** is `Draft` or `Published`. Drafts will not appear on the public site.
+
+Page *content* — the components on the page — is not editable yet. The visual
+editor arrives in Phase 6; until then the edit screen shows the raw page JSON.
 
 ---
 
@@ -201,6 +216,7 @@ Not implemented yet — arrives in Phases 7–8.
 | `Cannot find name 'LayoutProps'` / `'PageProps'`           | Route types not generated yet      | `npx next typegen`, or run `npm run dev` once                      |
 | `Another next dev server is already running`               | One is already up                  | Use the existing one, or `taskkill /PID <pid> /F`                   |
 | Admin page shows the red error card                        | Database unreachable               | Follow the steps printed on the card                                |
+| `prisma:error … Unique constraint failed` in the terminal  | You reused a page slug             | Expected. Prisma logs it; the form shows "slug already exists"      |
 
 ---
 
@@ -211,8 +227,8 @@ Not implemented yet — arrives in Phases 7–8.
 | 1     | Inspect environment                | Done   |
 | 2     | PostgreSQL + Prisma                | Done   |
 | 3     | Admin dashboard shell              | Done   |
-| 4     | Pages CRUD                         | Next   |
-| 5     | Structured page components         | —      |
+| 4     | Pages CRUD                         | Done   |
+| 5     | Structured page components         | Next   |
 | 6     | Visual editor                      | —      |
 | 7     | AI settings + page generation      | —      |
 | 8     | AI component editing               | —      |
