@@ -62,6 +62,10 @@ export function PropertiesPanel({
             field={field}
             value={node.props[field.name]}
             onChange={(next) => onChange({ [field.name]: next })}
+            // The image picker sets src and alt together, so it needs the
+            // multi-field form and a view of the component's other props.
+            onChangeFields={onChange}
+            siblingValues={node.props}
           />
         ))}
       </div>

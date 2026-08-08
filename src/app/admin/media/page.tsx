@@ -1,20 +1,41 @@
 import type { Metadata } from "next";
 
+import { listMediaAction } from "@/app/admin/media/actions";
+import { MediaLibrary } from "@/components/admin/media-library";
 import { EmptyState, PageHeader } from "@/components/ui/card";
+import { getCurrentProject } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Media" };
 
-export default function AdminMediaPage() {
+export default async function AdminMediaPage() {
+  const project = await getCurrentProject();
+
+  if (!project) {
+    return (
+      <>
+        <PageHeader title="Media" />
+        <EmptyState
+          title="No project yet"
+          description="Create a project before uploading files."
+          action={
+            <code className="rounded-lg bg-neutral-900 px-3 py-2 font-mono text-xs text-white">
+              npm run db:seed
+            </code>
+          }
+        />
+      </>
+    );
+  }
+
+  const items = await listMediaAction();
+
   return (
     <>
       <PageHeader
         title="Media"
-        description="Images and files you can place into pages."
+        description="Images you can place into pages with the Image component."
       />
-      <EmptyState
-        title="Not built yet"
-        description="Uploads and the media library arrive in Phase 10."
-      />
+      <MediaLibrary items={items} />
     </>
   );
 }

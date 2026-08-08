@@ -122,12 +122,13 @@ Always `import { db } from "@/lib/db"`. Never construct a client elsewhere.
 
 ### Data models
 
-| Model     | Purpose                                                        |
-| --------- | -------------------------------------------------------------- |
-| `User`    | Authentication (minimal for the MVP)                            |
-| `Project` | The website being managed. One per installation.                |
-| `Page`    | Title, slug, status, and the structured `content` JSON          |
-| `Media`   | Metadata for uploaded files; the files live in `public/uploads` |
+| Model       | Purpose                                                        |
+| ----------- | -------------------------------------------------------------- |
+| `User`      | Authentication (minimal for the MVP)                            |
+| `Project`   | The website being managed. One per installation.                |
+| `Page`      | Title, slug, status, and the structured `content` JSON          |
+| `Media`     | Metadata for uploaded files; the files live in `public/uploads` |
+| `AiSetting` | Provider, model and API key. Single row.                        |
 
 `Page` is unique on `(projectId, slug)` — two pages in a project cannot share a
 URL. Deleting a project cascades to its pages and media.
@@ -551,6 +552,49 @@ repairs the server made.
 
 ---
 
+## Media
+
+Files are written to `public/uploads/`, which Next.js serves as static assets —
+so an upload is reachable at `/uploads/<name>` with no route of our own. That
+convenience is exactly why the checks matter: **anything stored here is served
+from our own origin.**
+
+### Three defences, each against a different attack
+
+**SVG is refused outright.** An SVG is a document, not just a picture: it can
+carry `<script>`. Served same-origin, an uploaded SVG is stored XSS against the
+admin. Supporting it safely means sanitising it or serving uploads from a
+separate domain — both worth doing later, neither worth guessing at now.
+
+**Bytes are checked, not the declared type.** `file.type` comes from the
+browser and is trivially forged. `checkUpload` compares the file's leading
+bytes against the magic number for the type it claims to be, so a text file
+declaring `image/png` is refused.
+
+**Stored names are built, not sanitised.** The original filename is kept only
+as a display label; the name on disk is constructed from a slugified stem plus
+a random suffix. Nothing a person can type reaches a filesystem path, which
+rules out `../` traversal by construction rather than by filtering. Deletion
+additionally re-checks that the resolved path is inside the upload directory,
+since a database row could in principle have been edited by hand.
+
+### Split for the client boundary
+
+`media-types.ts` holds the rules — accepted types, size limit, `formatBytes` —
+with no `node:fs` and no `server-only`, because the upload form runs in the
+browser and has to display them. `media.ts` holds the filesystem work and
+imports the rules from there, so there is still one source of truth for what
+may be uploaded.
+
+### Deleting something in use
+
+Before deleting, `countMediaUsage` does a text search over stored page JSON for
+the file's URL and warns how many pages reference it. Deleting anyway is
+allowed — it just should not be a surprise.
+
+A failed database write after a successful file write deletes the orphaned
+file, so the two do not drift apart.
+
 ## Decision log
 
 | Decision                                    | Reason                                                                       |
@@ -583,4 +627,8 @@ repairs the server made.
 | No device switcher on the editor canvas     | The canvas must stay interactive, so it can't be an iframe — and a fake one lies |
 | One `visibility` field, not per-breakpoint values | Blocks are already responsive; the missing piece was "not on phones at all" |
 | Visibility applied in the renderer          | It's a document property, not block styling — and it touched one file, not nine |
+| Refuse SVG uploads                          | Same-origin SVG can carry `<script>` — that's stored XSS against the admin    |
+| Validate magic bytes, not the declared MIME | The browser's `file.type` is attacker-controlled                              |
+| Build stored filenames from scratch         | Traversal and odd characters become impossible, not merely filtered           |
+| `media-types.ts` split from `media.ts`      | The upload form needs the rules in the browser; the fs work must stay server-side |
 | Prisma 7 over pinning to 6                  | Current release; the driver-adapter migration would be unavoidable later      |

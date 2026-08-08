@@ -298,6 +298,36 @@ should mean — there is no secret URL to leak.
 
 ---
 
+## 11. Media
+
+**Media** in the sidebar, or `http://localhost:3000/admin/media`.
+
+| Action | How |
+| ------ | --- |
+| Upload | Choose a file → **Upload** |
+| Alt text | Type it on the card; it saves when you click away |
+| Use on a page | Editor → add an **Image** component → **Choose image** |
+| Delete | **Delete**. If the image is on a page, you are told how many before confirming |
+
+Picking an image sets both the source **and** the alt text from the library —
+unless you have already written alt text on that component, which is left alone.
+
+**What is accepted:** JPEG, PNG, GIF, WebP, up to 5 MB.
+
+**SVG is deliberately refused.** An SVG is a document, not just a picture — it
+can carry `<script>`, and these files are served from your own origin, so
+accepting one is stored cross-site scripting against your admin.
+
+Uploads are checked against their actual leading bytes, not the type the
+browser claims, so renaming `something.exe` to `photo.png` does not get past
+it. Files are stored under `public/uploads/` with a name built from scratch, so
+nothing you type ends up in a filesystem path.
+
+> `public/uploads/` is git-ignored — your uploads are yours, not part of the
+> repository. Back it up alongside your database.
+
+---
+
 ## 11. Database commands
 
 | Command              | What it does                                              |
@@ -344,6 +374,6 @@ should mean — there is no secret URL to leak.
 | 7     | AI settings + page generation      | Done   |
 | 8     | AI component editing               | Done   |
 | 9     | Responsive preview + public site   | Done   |
-| 10    | Media library                      | Next   |
+| 10    | Media library                      | Done   |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how the pieces fit together.
