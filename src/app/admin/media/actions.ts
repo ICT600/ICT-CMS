@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { NOT_SIGNED_IN, getActionUser } from "@/lib/auth/guard";
 import { db } from "@/lib/db";
 import {
   buildStoredFilename,
@@ -20,6 +21,12 @@ export async function uploadMediaAction(
   _prevState: UploadState,
   formData: FormData
 ): Promise<UploadState> {
+  // Without this, anyone who can reach the server could write files into
+  // public/uploads — an unauthenticated file drop on your own domain.
+  if (!(await getActionUser())) {
+    return { status: "error", message: NOT_SIGNED_IN };
+  }
+
   const file = formData.get("file");
 
   if (!(file instanceof File)) {
@@ -83,6 +90,8 @@ export async function updateMediaAltAction(
   id: string,
   alt: string
 ): Promise<{ ok: boolean; message?: string }> {
+  if (!(await getActionUser())) return { ok: false, message: NOT_SIGNED_IN };
+
   try {
     await db.media.update({
       where: { id },
@@ -105,6 +114,8 @@ export async function updateMediaAltAction(
  * warn someone before they delete something still in use.
  */
 export async function countMediaUsage(url: string): Promise<number> {
+  if (!(await getActionUser())) return 0;
+
   const rows = await db.$queryRaw<{ count: bigint }[]>`
     SELECT COUNT(*)::bigint AS count
     FROM "Page"
@@ -117,6 +128,8 @@ export async function countMediaUsage(url: string): Promise<number> {
 export async function deleteMediaAction(
   id: string
 ): Promise<{ ok: boolean; message?: string }> {
+  if (!(await getActionUser())) return { ok: false, message: NOT_SIGNED_IN };
+
   const media = await db.media.findUnique({ where: { id } });
 
   if (!media) return { ok: true };
@@ -145,6 +158,8 @@ export type MediaItem = {
 
 /** Used by the editor's image picker, which cannot query the database itself. */
 export async function listMediaAction(): Promise<MediaItem[]> {
+  if (!(await getActionUser())) return [];
+
   const project = await getCurrentProject();
   if (!project) return [];
 

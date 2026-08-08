@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { PageRenderer } from "@/components/renderer";
+import { requireUser } from "@/lib/auth/guard";
 import { parsePageDocument } from "@/lib/blocks/document";
 import { db } from "@/lib/db";
 
@@ -19,6 +20,10 @@ export default async function PreviewFramePage(
   props: PageProps<"/preview/[id]/frame">
 ) {
   const { id } = await props.params;
+
+  // Checked here too, not just on the page that embeds this. The iframe's URL
+  // is a route of its own and can be requested directly.
+  await requireUser();
 
   const page = await db.page.findUnique({ where: { id } });
 

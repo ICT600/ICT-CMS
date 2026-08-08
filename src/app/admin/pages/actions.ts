@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import { NOT_SIGNED_IN, getActionUser } from "@/lib/auth/guard";
 import { db } from "@/lib/db";
 import { getCurrentProject } from "@/lib/project";
 import {
@@ -55,6 +56,10 @@ export async function createPageAction(
   _prevState: PageFormState,
   formData: FormData
 ): Promise<PageFormState> {
+  if (!(await getActionUser())) {
+    return { status: "error", message: NOT_SIGNED_IN };
+  }
+
   const result = validatePageInput(formData);
 
   if (!result.ok) {
@@ -114,6 +119,10 @@ export async function updatePageAction(
   _prevState: PageFormState,
   formData: FormData
 ): Promise<PageFormState> {
+  if (!(await getActionUser())) {
+    return { status: "error", message: NOT_SIGNED_IN };
+  }
+
   const result = validatePageInput(formData);
 
   if (!result.ok) {
@@ -152,6 +161,8 @@ export async function updatePageAction(
 }
 
 export async function deletePageAction(formData: FormData): Promise<void> {
+  if (!(await getActionUser())) redirect("/login");
+
   const id = String(formData.get("id") ?? "");
 
   if (!id) return;

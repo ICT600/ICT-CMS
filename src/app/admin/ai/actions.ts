@@ -10,6 +10,7 @@ import {
   getAiSettings,
   AiNotConfiguredError,
 } from "@/lib/ai/provider";
+import { NOT_SIGNED_IN, getActionUser } from "@/lib/auth/guard";
 import { db } from "@/lib/db";
 
 export type AiSettingsState = {
@@ -30,6 +31,10 @@ export async function saveAiSettingsAction(
   _prevState: AiSettingsState,
   formData: FormData
 ): Promise<AiSettingsState> {
+  if (!(await getActionUser())) {
+    return { status: "error", message: NOT_SIGNED_IN };
+  }
+
   const model = String(formData.get("model") ?? "");
   const apiKey = String(formData.get("apiKey") ?? "").trim();
 
@@ -73,6 +78,8 @@ export async function saveAiSettingsAction(
 }
 
 export async function clearAiKeyAction(): Promise<void> {
+  if (!(await getActionUser())) return;
+
   await db.aiSetting.upsert({
     where: { id: "default" },
     create: { id: "default", provider: "anthropic", model: DEFAULT_MODEL, apiKey: null },
@@ -93,6 +100,10 @@ export type TestResult = { ok: boolean; message: string };
  * what actually went wrong.
  */
 export async function testAiConnectionAction(): Promise<TestResult> {
+  if (!(await getActionUser())) {
+    return { ok: false, message: NOT_SIGNED_IN };
+  }
+
   try {
     const { client, model } = await getAiClient();
 
@@ -118,6 +129,8 @@ export async function testAiConnectionAction(): Promise<TestResult> {
 
 /** Read-only status for the dashboard. */
 export async function getAiStatus() {
+  if (!(await getActionUser())) return { configured: false, model: "" };
+
   const settings = await getAiSettings();
   return { configured: Boolean(settings.apiKey), model: settings.model };
 }

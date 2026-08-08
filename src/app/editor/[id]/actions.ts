@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import type { Prisma } from "@/generated/prisma/client";
+import { NOT_SIGNED_IN, getActionUser } from "@/lib/auth/guard";
 import { countComponents, parsePageDocument } from "@/lib/blocks/document";
 import { db } from "@/lib/db";
 import type { PageDocument } from "@/lib/blocks/schema";
@@ -28,6 +29,10 @@ export async function savePageContentAction(
   pageId: string,
   document: unknown
 ): Promise<SaveResult> {
+  if (!(await getActionUser())) {
+    return { ok: false, message: NOT_SIGNED_IN };
+  }
+
   if (typeof pageId !== "string" || pageId.length === 0) {
     return { ok: false, message: "Missing page id." };
   }

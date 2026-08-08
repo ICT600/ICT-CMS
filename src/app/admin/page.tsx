@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 
 import { Card, EmptyState, PageHeader, StatCard } from "@/components/ui/card";
 import { Icon } from "@/components/ui/icon";
+import { getAiSettings } from "@/lib/ai/provider";
 import { getCurrentProject, getProjectStats } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -39,6 +40,12 @@ export default async function AdminDashboardPage() {
   }
 
   const stats = await getProjectStats(project.id);
+
+  // Read on the server and reduced to a boolean plus the model name — the key
+  // itself never leaves this function.
+  const aiSettings = await getAiSettings();
+  const aiConfigured = Boolean(aiSettings.apiKey);
+  const aiModel = aiSettings.model;
 
   return (
     <>
@@ -102,12 +109,28 @@ export default async function AdminDashboardPage() {
               </span>
             </li>
             <li className="flex items-center gap-2.5">
-              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-neutral-100 text-neutral-400">
-                <Icon name="alert" className="size-3" />
-              </span>
-              <span className="text-neutral-500">
-                AI not configured yet (Phase 7)
-              </span>
+              {aiConfigured ? (
+                <>
+                  <span className="grid size-5 shrink-0 place-items-center rounded-full bg-green-100 text-green-700">
+                    <Icon name="check" className="size-3" />
+                  </span>
+                  <span className="text-neutral-700">
+                    AI ready ({aiModel})
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="grid size-5 shrink-0 place-items-center rounded-full bg-neutral-100 text-neutral-400">
+                    <Icon name="alert" className="size-3" />
+                  </span>
+                  <span className="text-neutral-500">
+                    AI not configured —{" "}
+                    <Link href="/admin/ai" className="underline">
+                      add an API key
+                    </Link>
+                  </span>
+                </>
+              )}
             </li>
           </ul>
         </Card>

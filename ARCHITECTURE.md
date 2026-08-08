@@ -552,6 +552,106 @@ repairs the server made.
 
 ---
 
+## Authentication
+
+Everyone who can sign in is an administrator. There are no roles yet, and that
+is the honest state of it rather than an oversight to discover later.
+
+### Two layers, and only one of them is security
+
+```
+Request to /admin/*, /editor/*, /preview/*
+        ↓
+src/proxy.ts          cookie present?  →  no: redirect to /login
+        ↓                                  (UX only — a cookie can be faked)
+requireUser()         validate the session against the database
+        ↓                                  ← THIS is the boundary
+Page renders
+```
+
+`proxy.ts` (Next.js 16's rename of `middleware`) only checks that a cookie
+*exists*. It runs on every matched request, so a database round trip there
+would tax every navigation — and anyone can send a cookie. Its job is to avoid
+rendering a whole admin page just to redirect.
+
+**The real check is `requireUser()`**, called by the admin layout (which every
+`/admin/*` route inherits) and by the editor, preview and preview-frame routes
+individually, since those sit outside `/admin`.
+
+### Server Actions check for themselves
+
+This is the part it is easiest to get wrong. **A Server Action is a public POST
+endpoint.** Protecting the page that renders a form does nothing for the action
+behind it — the action has its own URL and can be called directly.
+
+So every mutating action calls `getActionUser()` first and returns a message
+rather than redirecting, so a half-finished form is not navigated away from.
+The AI actions check *before* reaching the provider, because an unauthenticated
+caller must not be able to spend money at a paid API. Upload checks first too,
+or the CMS would be an open file drop on your own domain.
+
+This was verified by revoking a session in the database while leaving the
+cookie in the browser: the proxy let the request through, and the action
+refused it.
+
+### Passwords
+
+scrypt from Node's own `crypto` — memory-hard, no native build step (which on
+Windows matters), and no dependency. Stored as
+`scrypt$N$r$p$salt$hash`, so the parameters travel with the hash and can be
+raised later without invalidating existing ones.
+
+Sign-in does the same work whether or not the account exists: an unknown email
+is compared against a dummy hash. Skipping that would make non-existent
+accounts answer measurably faster, which is a way to enumerate who has one. The
+message is identical for both cases for the same reason.
+
+Comparison is `timingSafeEqual`, not `===`.
+
+The minimum is a **length** floor of 10 characters, in `policy.ts` — free of
+`server-only` so the setup form can state the rule it is enforcing.
+
+### Sessions
+
+A random 32-byte token in an `httpOnly`, `sameSite: lax` cookie; the database
+stores only its SHA-256.
+
+| Property | Why |
+| -------- | --- |
+| Database-backed, not a self-contained token | Signing out can actually revoke access. A stateless token cannot be withdrawn before it expires. |
+| Only the hash stored | A leaked database dump contains no usable sessions |
+| SHA-256, not scrypt | The token is 32 random bytes — there is no guessing attack to slow down. Passwords are low-entropy and need scrypt's cost. |
+| `httpOnly` | An XSS bug cannot read the session |
+| `sameSite: lax` | Blocks the cross-site POST that CSRF depends on |
+| `secure` in production only | localhost is plain HTTP; the cookie would never be sent otherwise |
+
+Expiry is enforced server-side on every check, not left to the cookie's own
+lifetime — the cookie is client-side data and can be replayed.
+
+`getCurrentUser` is wrapped in React's `cache`, so a layout, a topbar and a page
+in one render share a single query.
+
+### First run
+
+`/setup` creates the first administrator, and the project if there isn't one.
+It closes the moment an account exists — otherwise it is a public
+"make yourself an admin" endpoint. The action enforces that too, not just the
+page, for the Server Action reason above.
+
+`?next=` after sign-in only accepts same-origin paths, so the login form cannot
+be turned into an open redirect.
+
+### What is deliberately not protected
+
+`/uploads/*` is served as static files and is public, the same as on any CMS.
+Do not put anything confidential in the media library.
+
+### Known gaps
+
+No password reset, no rate limiting on sign-in attempts, no roles, and no
+second factor. Each is a real gap rather than a hidden one; rate limiting is
+the one I would add next.
+
 ## Media
 
 Files are written to `public/uploads/`, which Next.js serves as static assets —
@@ -631,4 +731,10 @@ file, so the two do not drift apart.
 | Validate magic bytes, not the declared MIME | The browser's `file.type` is attacker-controlled                              |
 | Build stored filenames from scratch         | Traversal and odd characters become impossible, not merely filtered           |
 | `media-types.ts` split from `media.ts`      | The upload form needs the rules in the browser; the fs work must stay server-side |
+| Proxy for redirects, `requireUser` for authz | A cookie can be faked; only a database check is a boundary                   |
+| Every Server Action checks its own caller   | Actions are public POST endpoints, independent of the page that renders the form |
+| Database sessions, not stateless tokens     | Signing out has to actually revoke access                                     |
+| Store only the session token's SHA-256      | A leaked dump then contains no usable sessions                                |
+| scrypt from `node:crypto`, no dependency    | Memory-hard, ships with Node, no native build step on Windows                  |
+| Same work and message for unknown accounts  | Otherwise sign-in timing enumerates who has an account                        |
 | Prisma 7 over pinning to 6                  | Current release; the driver-adapter migration would be unavoidable later      |

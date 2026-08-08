@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 
 import { DevicePreview } from "@/components/preview/device-preview";
+import { requireUser } from "@/lib/auth/guard";
 import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +19,10 @@ export const metadata: Metadata = { title: "Preview" };
  */
 export default async function PreviewPage(props: PageProps<"/preview/[id]">) {
   const { id } = await props.params;
+
+  // Preview shows unpublished drafts, so it needs the same protection as the
+  // editor.
+  await requireUser(`/preview/${id}`);
 
   const page = await db.page.findUnique({ where: { id } });
 

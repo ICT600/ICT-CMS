@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 
 import { PageEditor } from "@/components/editor/page-editor";
+import { requireUser } from "@/lib/auth/guard";
 import { parsePageDocument } from "@/lib/blocks/document";
 import { db } from "@/lib/db";
 
@@ -21,6 +22,9 @@ export const metadata: Metadata = { title: "Editor" };
  */
 export default async function EditorPage(props: PageProps<"/editor/[id]">) {
   const { id } = await props.params;
+
+  // The editor is outside /admin, so it does not inherit that layout's check.
+  await requireUser(`/editor/${id}`);
 
   const page = await db.page.findUnique({ where: { id } });
 

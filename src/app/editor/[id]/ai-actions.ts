@@ -3,6 +3,7 @@
 import { editComponentProps } from "@/lib/ai/edit";
 import { generatePageDocument } from "@/lib/ai/generate";
 import type { PageContext } from "@/lib/ai/prompts";
+import { NOT_SIGNED_IN, getActionUser } from "@/lib/auth/guard";
 import { db } from "@/lib/db";
 import type { PageDocument } from "@/lib/blocks/schema";
 
@@ -55,6 +56,12 @@ export async function generatePageAction(
   pageId: string,
   instruction: string
 ): Promise<GeneratePageState> {
+  // Checked before anything else: this action spends money at a paid API, so
+  // an unauthenticated caller must not get as far as the provider.
+  if (!(await getActionUser())) {
+    return { status: "error", message: NOT_SIGNED_IN };
+  }
+
   const context = await loadContext(pageId);
 
   if (!context) {
@@ -95,6 +102,10 @@ export async function editComponentAction(
   node: { type: string; props: Record<string, unknown> },
   instruction: string
 ): Promise<EditComponentState> {
+  if (!(await getActionUser())) {
+    return { status: "error", message: NOT_SIGNED_IN };
+  }
+
   const context = await loadContext(pageId);
 
   if (!context) {

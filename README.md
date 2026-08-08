@@ -177,10 +177,32 @@ Go to **AI** in the sidebar, or `http://localhost:3000/admin/ai`.
 
 ---
 
-## 8. Creating a project
+## 8. First run: your account and your project
 
-The setup wizard is not built yet. For now, `npm run db:seed` creates a demo
-project. It is safe to run repeatedly — it does nothing if a project exists.
+Start the server and open `http://localhost:3000/admin`. With no account yet,
+you land on **`/setup`**, which creates your administrator account — and your
+website, if there isn't one.
+
+Passwords need at least 10 characters. That is a length floor rather than a
+"must contain a symbol" rule: forced character classes push people toward
+short, mangled passwords they then reuse, while length is what actually costs
+an attacker.
+
+> **`/setup` closes permanently once an account exists.** Otherwise it would be
+> a public "make yourself an administrator" form. After that, `/login` is the
+> way in.
+
+There are no roles — everyone who can sign in is an administrator.
+
+**Forgotten the password?** There is no reset flow yet. Delete the row and run
+setup again:
+
+```bash
+psql -U postgres -d ictcms -c "DELETE FROM \"User\";"
+```
+
+`npm run db:seed` still exists as a shortcut for creating a demo project
+without going through setup.
 
 ---
 
@@ -354,6 +376,9 @@ nothing you type ends up in a filesystem path.
 | `Cannot find name 'LayoutProps'` / `'PageProps'`           | Route types not generated yet      | `npx next typegen`, or run `npm run dev` once                      |
 | `Another next dev server is already running`               | One is already up                  | Use the existing one, or `taskkill /PID <pid> /F`                   |
 | Admin page shows the red error card                        | Database unreachable               | Follow the steps printed on the card                                |
+| Redirected to `/login` unexpectedly                        | Session expired or was revoked     | Sign in again. Sessions last 30 days.                               |
+| `/setup` redirects to `/login`                             | An account already exists          | Expected. Setup runs once.                                          |
+| Forgotten your password                                    | No reset flow yet                  | `DELETE FROM "User";` then run setup again                          |
 | `prisma:error … Unique constraint failed` in the terminal  | You reused a page slug             | Expected. Prisma logs it; the form shows "slug already exists"      |
 | `Cannot read properties of undefined (reading 'findUnique')` | Prisma schema changed while `next dev` was running | **Restart the dev server.** The shared client is cached across hot reloads, so it keeps the pre-migration version |
 | `The API key was rejected`                                 | Wrong or expired key               | Re-paste it in **AI** settings; **Test connection** to confirm      |

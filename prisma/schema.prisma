@@ -20,6 +20,7 @@ datasource db {
 
 // ---------------------------------------------------------------------------
 // User - authentication is intentionally minimal for the MVP.
+// Everyone who can sign in is an administrator; there are no roles yet.
 // ---------------------------------------------------------------------------
 model User {
   id           String   @id @default(cuid())
@@ -28,6 +29,31 @@ model User {
   passwordHash String
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  sessions Session[]
+}
+
+// ---------------------------------------------------------------------------
+// Session - one row per signed-in browser.
+//
+// Sessions live in the database rather than in a self-contained signed cookie
+// so that signing out actually revokes access. A stateless token cannot be
+// withdrawn before it expires.
+//
+// Only the SHA-256 of the token is stored. The cookie holds the real value, so
+// a leaked database dump does not hand over working sessions.
+// ---------------------------------------------------------------------------
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 // ---------------------------------------------------------------------------
