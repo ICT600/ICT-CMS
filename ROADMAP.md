@@ -1,35 +1,46 @@
 # Roadmap
 
-Combining the two specifications:
+Combining three inputs:
 
 - **RTCFR brief** — an AI-first CMS for building and editing pages
-- **Installable Architecture** — a distributable CMS product, installed once per
+- **Installable Architecture** — a distributable product, installed once per
   customer against its own PostgreSQL database
-
-The AI layer stays and becomes a feature *of* the installable product.
+- **Direction change (Aug 2026)** — the editor becomes conversational rather
+  than palette-driven, and headers/footers become editable templates with
+  display conditions
 
 ---
 
-## The tenancy model, stated once
+## Two decisions that shape everything
 
-The Installable Architecture document describes **one deployment per customer**,
-not one application serving many customers:
+### 1. Tenancy: one deployment per customer
 
 ```
 Master ICT CMS codebase (git)
-        │
         ├── ZIP ──▶ Customer A deployment ──▶ Database A
         ├── ZIP ──▶ Customer B deployment ──▶ Database B
         └── ZIP ──▶ Customer C deployment ──▶ Database C
 ```
 
-Each deployment is a separate Node process with its own `.env` and its own
-database. Nothing in the code needs a `tenantId`, and no request ever has to
-decide which customer it belongs to.
+Separate Node process, separate `.env`, separate database. **No code needs a
+`tenantId`**, and no request decides which customer it belongs to — so the
+existing single-project code is already correct.
 
-This matters because it means **the current single-project code is already
-correct**. Phases 12–23 wrap an installer, a package and operational procedures
-around it — they do not require re-architecting what exists.
+### 2. The component system stays; the *interface* changes
+
+Building "with AI, not on components" changes how a page is **authored**, not
+how it is **stored**. Pages remain a validated tree of typed components,
+because that is precisely what makes an AI edit checkable:
+
+> "Set `heading` on `hero-demo01`" can be validated. "Here is some new HTML"
+> cannot.
+
+Remove the structure and you lose per-component editing, safe undo, the
+renderer, and every guarantee in `normalizeProps`. So: **conversation on top,
+components underneath.**
+
+Manual controls stay as a **fallback** — for a typo or a nudge to padding,
+where an AI call is slower, costs money, and might reword something you liked.
 
 ---
 
@@ -49,8 +60,10 @@ around it — they do not require re-architecting what exists.
 | 10 | Media library | Magic-byte validation, picker, usage-aware delete |
 | 11 | Authentication | scrypt, DB sessions, per-action guards, `/setup` |
 
-**Not yet verified:** a successful AI round trip. Everything up to the provider
-call is tested; no API key has been available.
+> **Blocking gap:** a successful AI round trip has never been observed — no API
+> key has been available. This was tolerable when AI was one feature among
+> many. Once the editor *is* AI (Phase 14), it stops being optional. **Verify
+> before starting Phase 14.**
 
 ---
 
@@ -58,16 +71,14 @@ call is tested; no API key has been available.
 
 **Goal.** Make the data that already exists survivable.
 
-Nothing here is optional-but-nice: today there is no written procedure for
-backing up or restoring a customer's content, and that is the gap that loses
-work.
+There is currently no written procedure for backing up or restoring a
+customer's content. That is the gap that loses work.
 
 **Deliverables**
 
-- `pg_dump` / `pg_restore` procedure, with a *verified restore* step
+- `pg_dump` / `pg_restore` with a *verified restore* step
 - `public/uploads/` backup guidance — the database is not the whole site
-- Production deployment: `npm ci` → `npm run build` → `npm start`, Node version,
-  process manager notes
+- Production deployment: `npm ci` → `npm run build` → `npm start`
 - Pre-update checklist: back up, restore into a scratch database, then update
 - `OPERATIONS.md`, referenced from the README
 
@@ -79,178 +90,235 @@ work.
 
 **Goal.** Change your site's name without opening `psql`.
 
-`/admin/settings` currently renders the project read-only. That is the smallest
-gap with the most daily friction.
+Also a prerequisite for Phase 14: the site description is fed into every AI
+prompt, so a good one measurably improves what the AI produces.
 
 **Deliverables**
 
-- Editable name, description, and **site URL** (§5 asks for it; nothing stores
-  it yet)
-- Description feeds the AI prompts, so this directly improves generation quality
-- Server Action with the same validation and auth pattern as pages
+- Editable name, description, **site URL** (§5 asks for it; nothing stores it)
+- Server Action following the existing validation and auth pattern
 
 **Covers** §8 · **Size** S · **Risk** low
 
 ---
 
-## Phase 14 — Users and administrator management
+## Phase 14 — The AI-first editor ⭐
+
+**Goal.** Build and change pages by describing what you want.
+
+Today AI can generate a whole page or edit one *pre-selected* component.
+Neither is conversational, and neither can add, delete or reorder anything.
+
+### How it works
+
+Give the model **tools** that map exactly onto the pure functions already in
+`lib/blocks/operations.ts`:
+
+| Tool | Existing function |
+|------|-------------------|
+| `add_component` | `addComponent` |
+| `update_component` | `updateComponentProps` |
+| `delete_component` | `deleteComponent` |
+| `move_component` | `moveComponent` |
+| `replace_page` | full-document generation |
+
+The model requests operations; **the server decides whether to carry them
+out.** Every call is validated against the component definitions before it
+touches the document, so an AI change still cannot take a shape you could not
+produce by hand.
+
+This is exactly the tool architecture the RTCFR brief asked for in §14, and the
+functions have been sitting there since Phase 6 waiting for it.
+
+```
+"Add a testimonials section after the features, and make the hero shorter"
+        ↓
+Tool-use loop (server-side)
+        ↓
+add_component(type: testimonials, after: features-x)   ← each call validated
+update_component(id: hero-x, props: {...})
+        ↓
+operations.ts  →  new document
+        ↓
+Editor state + undo stack + a plain-English summary of what changed
+```
+
+**Deliverables**
+
+- Conversation panel as the editor's primary surface
+- **Session conversation history**, so follow-ups work: *"actually make it
+  shorter"* refers to what just happened
+- Multi-step changes in one instruction
+- **Undo / redo stack** covering AI *and* manual edits, `Ctrl+Z` / `Ctrl+Shift+Z`
+- A change summary after each turn — *"Added a testimonials section, shortened
+  the hero"* — so you are never guessing what moved
+- Manual palette and properties panel retained as fallback
+- Nothing saved until you press Save, as now
+
+**Notes and risks**
+
+- **Cost per turn rises** — a tool loop makes several model calls. Show token
+  usage, and keep the cheap manual path for small fixes.
+- **Partial failure:** if call 3 of 5 is invalid, apply the valid ones and say
+  which were refused. Never apply half a change silently.
+- Undo is a **session stack**, lost on reload. Saved revisions are a later
+  addition if wanted.
+
+**Covers** RTCFR §14–§16, direction change · **Size** L · **Risk** medium-high
+
+---
+
+## Phase 15 — Header and footer templates ⭐
+
+**Goal.** Site-wide header and footer, edited the same way as pages, appearing
+where you choose.
+
+**Deliverables**
+
+- `Template` model — `type: header | footer`, name, the same block JSON,
+  display conditions
+- **Edited with the same editor and the same AI** as pages. New block types for
+  what headers need: nav bar, logo, link row
+- Rendered around page content on the public site
+- Menus live *inside* a header rather than as a separate module — one fewer
+  concept, and menu links get the same page picker
+
+**Display conditions — the simple model**
+
+| Mode | Meaning |
+|------|---------|
+| **Everywhere** | Every page on the site |
+| **Only on** | A chosen list of pages |
+| **Except on** | Every page except a chosen list |
+
+Several headers may exist. When more than one matches, the most specific wins —
+**only-on** beats **except-on** beats **everywhere** — and the admin flags a
+genuine tie rather than picking silently. A page can always show which header
+and footer it will get.
+
+**Covers** §8 (navigation), direction change · **Size** M–L · **Risk** medium
+
+---
+
+## Phase 16 — Users and administrator management
 
 **Goal.** More than one person can use the CMS.
-
-Today exactly one account can exist, created at setup, with no way to add a
-second or change a password.
 
 **Deliverables**
 
 - `/admin/users` — list, add, remove
 - Change your own password (requires the current one)
-- **Refuse to delete the last remaining account** — otherwise the CMS locks
-  itself out permanently
+- **Refuse to delete the last account** — otherwise the CMS locks itself out
 - Deleting a user revokes their sessions (cascade already in the schema)
-- Password reset via a one-time link, or documented CLI reset
+- Password reset by one-time link, or a documented CLI reset
+- **Rate limiting on sign-in** — currently absent; scrypt's ~100 ms per attempt
+  is friction, not a control
 
 **Covers** §8, §9 · **Size** M · **Risk** low
 
-> Still no roles. Everyone who signs in is an administrator. Roles are a V2
-> concern and the document does not ask for them.
+> Still no roles. Everyone who signs in is an administrator, which is what the
+> document asks for.
 
 ---
 
-## Phase 15 — Storage abstraction
+## Phase 17 — Storage abstraction
 
 **Goal.** Make S3 a later swap rather than a later rewrite.
 
-`lib/media.ts` calls `node:fs` directly. Every month this waits, there is more
-media to migrate.
+`lib/media.ts` calls `node:fs` directly, and every month this waits there is
+more media to migrate.
 
 **Deliverables**
 
 - A `Storage` interface: `save`, `delete`, `url`
-- `LocalStorage` implementation — current behaviour, no change in output
-- Chosen by config, so a future `S3Storage` needs no call-site changes
+- `LocalStorage` — current behaviour, identical output
+- Selected by config, so a future `S3Storage` needs no call-site changes
 - Validation stays *outside* storage; it applies whatever the backend
 
-**Covers** §15 · **Size** M · **Risk** low — behaviour identical when done right
+**Covers** §15 · **Size** M · **Risk** low
 
 ---
 
-## Phase 16 — Installation state and lock
+## Phase 18 — Installation state and lock
 
-**Goal.** The system knows whether it has been installed, explicitly.
+**Goal.** The system knows it has been installed, explicitly.
 
-Right now "installed" is inferred from *does a user row exist*. The installer
-needs something firmer, and §10 asks for a real message rather than a redirect.
+"Installed" is currently inferred from *does a user row exist*. The installer
+needs something firmer.
 
 **Deliverables**
 
 - `Installation` table: `installedAt`, `cmsVersion`, `siteUrl`
-- CMS version from `package.json`, recorded at install and shown in the admin
-- `/install` refuses to run when installed, with an **"Installation already
+- CMS version from `package.json`, recorded at install, shown in the admin
+- `/install` refuses when installed, with an **"Installation already
   completed"** screen — not a silent redirect
 - No public route can reset or reinstall
 
-**Covers** §10, §16 · **Size** S · **Risk** low — but must land *before* Phase 17
+**Covers** §10, §16 · **Size** S · **Risk** low — must land *before* Phase 19
 
 ---
 
-## Phase 17 — The installation wizard ⭐
+## Phase 19 — The installation wizard ⭐
 
-**Goal.** A browser-guided first run: point it at an empty PostgreSQL database
-and end up with a working CMS.
-
-This is the centrepiece and the riskiest phase. It writes configuration and runs
-migrations, so it gets built carefully and tested against a genuinely empty
-database.
-
-**Deliverables**
+**Goal.** Point it at an empty PostgreSQL database, end up with a working CMS.
 
 ```
 /install
-  1. Welcome            requirements check — Node version, write permissions
-  2. Database           host, port, name, user, password
-                        [ Test connection ]  ← must pass before continuing
-  3. Site               website name, website URL
-  4. Administrator      name, email, password
-  5. Install            migrate → seed → create admin → record installation
-                        live progress, and a real message on failure
-  6. Done               link to sign in
+  1. Welcome          requirements check — Node version, write permissions
+  2. Database         host, port, name, user, password
+                      [ Test connection ]  ← must pass before continuing
+  3. Site             website name, website URL
+  4. Administrator    name, email, password
+  5. Install          migrate → seed → create admin → record installation
+                      live progress, real message on failure
+  6. Done             link to sign in
 ```
 
-- Every step validated server-side; the wizard is a public route until it locks
+- Every step validated server-side; public until it locks itself
 - A failed install leaves a recoverable state, not a half-migrated database
-- Credentials never reach the browser after submission
+- **AI configuration is an optional, skippable step** — the CMS must install
+  and work without a key
 
 ### Two problems to solve here
 
 **1. Next.js reads `process.env` at startup.** Writing `.env` mid-install does
-not affect the running process, so the app cannot simply "start using" the new
-database. Two options:
+not affect the running process. WordPress gets away with this because PHP
+re-reads per request; Node does not.
 
-| Option | How | Trade-off |
-|---|---|---|
-| **A. Write `.env`, then restart** | Installer writes the file and asks the operator to restart the server | Simple and predictable. One manual step in an otherwise guided flow |
-| **B. Runtime config file** | `DATABASE_URL` read from `config/installation.json` at first use rather than from env; `lib/db.ts` constructs the client lazily | Fully guided, no restart. More moving parts, and the config file becomes a secret to protect |
+| Option | Trade-off |
+|---|---|
+| **A.** Write `.env`, ask for a restart | Simple, predictable. One manual step in a guided flow |
+| **B.** Read `DATABASE_URL` from a runtime config file, lazily | Fully guided, no restart. More moving parts, and the file becomes a secret to protect |
 
-*Recommendation:* **B for the database URL, with the environment variable kept
-as an override.** It matches the document's "guided and repeatable" goal, and
-`lib/db.ts` already constructs its client through a function, so the change is
-contained. Decide this at the start of the phase — it shapes everything after.
+*Recommendation:* **B for the database URL**, with the environment variable kept
+as an override. `lib/db.ts` already builds its client through a function, so the
+change is contained. **Decide on day one of the phase** — it shapes the rest.
 
-**2. Running migrations from inside the app.** `prisma migrate deploy` needs the
-Prisma CLI, which is currently a `devDependency` and would be absent from a
-production install. Move `prisma` to `dependencies` and invoke it via
-`child_process`, capturing output so the wizard can show real progress and real
-errors.
+**2. `prisma migrate deploy` needs the Prisma CLI**, currently a
+`devDependency` and absent from a production install. Move `prisma` to
+`dependencies` and invoke it via `child_process`, capturing output so the
+wizard shows real progress and real errors.
 
-**Covers** §5, §6 · **Size** L · **Risk** high — the one phase to test hardest
+**Covers** §5, §6 · **Size** L · **Risk** high — test hardest
 
 ---
 
-## Phase 18 — Posts and blog
+## Phase 20 — Clean-environment installation test
 
-**Goal.** The one CMS module the document names that has no equivalent here.
+**Goal.** Prove it works somewhere that has never seen this project.
 
-**Deliverables**
-
-- `Post` model: title, slug, excerpt, `content` as the same block JSON, status,
-  published date, author
-- Reuses the **existing editor, renderer and AI layer unchanged** — a post is a
-  page with a date and an author
-- `/blog` index and `/blog/[slug]`, published-only, same as pages
-- AI generation and per-component editing work on posts for free
-
-**Covers** §8 · **Size** M · **Risk** low — mostly reuse
-
----
-
-## Phase 19 — Navigation and menus
-
-**Goal.** A header and footer the customer controls.
+Everything before this was tested where the database, schema and config already
+existed. That is not the same as installing.
 
 **Deliverables**
 
-- `Menu` and `MenuItem`: label, link, order, nesting one level deep
-- Header and footer rendered on the public site from the menu
-- Link picker offering existing pages, so menu links cannot silently 404
-- Drag-free reordering (up/down), consistent with the editor
+- Fresh empty database, fresh unzip, no `.env`
+- Walk `/install` end to end; confirm migrations, admin, settings, lock
+- Repeat against a **second** database to prove installations stay isolated
+- A release checklist, run before every package
 
-**Covers** §8 · **Size** M · **Risk** low
-
----
-
-## Phase 20 — SEO
-
-**Goal.** Per-page control over what search engines and social previews show.
-
-**Deliverables**
-
-- Per page and post: meta title, meta description, OG image, `noindex`
-- Sensible fallbacks — page title, site description — so blank fields are safe
-- `sitemap.xml` and `robots.txt` generated from published content
-- **AI-assisted:** generate a meta description from the page's own blocks. A
-  natural fit for the existing structured-output layer
-
-**Covers** §8 · **Size** M · **Risk** low
+**Covers** §18, §19 · **Size** M · **Risk** — where the installer's real bugs
+surface
 
 ---
 
@@ -260,63 +328,72 @@ errors.
 
 **Deliverables**
 
-- `npm run package` producing `ict-cms-<version>.zip`
+- `npm run package` → `ict-cms-<version>.zip`
 - **Includes:** source, `package.json`, `package-lock.json`, `prisma/` with
-  migrations, `public/` static assets, `.env.example`, docs
-- **Excludes:** `node_modules`, `.next`, `.git`, any `.env*` except the example,
+  migrations, `public/` assets, `.env.example`, docs
+- **Excludes:** `node_modules`, `.next`, `.git`, any `.env*` but the example,
   `public/uploads`
-- An install guide inside the ZIP: unzip → `npm ci` → `npm run build` →
+- Install guide inside the ZIP: unzip → `npm ci` → `npm run build` →
   `npm start` → open `/install`
-- The packaging script refuses to run if a real `.env` would be swept in
+- The script **fails loudly** if a real `.env` or an API key would be swept in
 
-**Covers** §13 · **Size** M · **Risk** medium — an accidental secret in a ZIP is
-the failure that matters
+**Covers** §13 · **Size** M · **Risk** medium — a secret in a ZIP is the failure
+that matters
 
 ---
 
-## Phase 22 — Clean-environment installation test
+## Phase 22 — Posts and blog
 
-**Goal.** Prove the whole thing works somewhere that has never seen this project.
-
-Everything before this has been tested on a machine where the database, the
-schema and the config already existed. That is not the same as installing.
+**Goal.** The one named module with no equivalent here.
 
 **Deliverables**
 
-- Fresh empty database, fresh unzip, no `.env`
-- Walk `/install` end to end and confirm: migrations applied, admin created,
-  settings written, installation locked, `/install` refuses to re-run
-- Repeat against a **second** database to prove two installations stay isolated
-- Documented as a release checklist, run before every package
+- `Post`: title, slug, excerpt, the same block JSON, status, published date,
+  author
+- Reuses the editor, renderer and **AI-first flow unchanged** — a post is a page
+  with a date and an author
+- `/blog` index and `/blog/[slug]`, published-only
+- Headers and footers apply to posts through the same display conditions
 
-**Covers** §18, §19, §21-phase-7 · **Size** M · **Risk** — this is where the
-installer's real bugs surface
+**Covers** §8 · **Size** M · **Risk** low — mostly reuse
 
 ---
 
-## Phase 23 — Update and versioning process
+## Phase 23 — SEO
 
-**Goal.** Ship a new CMS version to an existing customer without losing content.
+**Goal.** Control what search engines and social previews show.
+
+**Deliverables**
+
+- Per page and post: meta title, meta description, OG image, `noindex`
+- Fallbacks — page title, site description — so blank fields are safe
+- `sitemap.xml` and `robots.txt` from published content
+- **AI-assisted:** generate a meta description from the page's own blocks
+
+**Covers** §8 · **Size** M · **Risk** low
+
+---
+
+## Phase 24 — Update and versioning
+
+**Goal.** Ship a new version to an existing customer without losing content.
 
 **Deliverables**
 
 - Documented update: back up → unzip over → `npm ci` → `npm run build` →
   `prisma migrate deploy` → restart
-- Version comparison on boot; admin notice when code is newer than the recorded
-  installation
-- Explicit guarantee that `public/uploads` and all content survive
+- Version comparison on boot; admin notice when code is newer than the record
+- Explicit guarantee that uploads and content survive
 - Rollback procedure
 
 **Covers** §16 · **Size** M · **Risk** medium — migrations against real data
 
 ---
 
-## Phase 24 — CLI installer *(optional)*
+## Phase 25 — CLI installer *(optional)*
 
-**Goal.** `npx create-ict-cms my-site`.
-
-The document itself says this comes only "after the browser-based installer is
-stable". Nothing depends on it.
+`npx create-ict-cms my-site`. The document says this comes only after the
+browser installer is stable. Nothing depends on it.
 
 **Covers** §20 · **Size** M · **Risk** low
 
@@ -325,47 +402,46 @@ stable". Nothing depends on it.
 ## Order and dependencies
 
 ```
-12 Ops docs ─────────────┐
-13 Settings ─────────────┤
-14 Users ────────────────┼──▶ independent, any order, all low risk
-15 Storage ──────────────┘
+12 Ops docs ──┐
+13 Settings ──┴──▶ 14 AI editor ──▶ 15 Header/footer ──▶ 22 Posts ──▶ 23 SEO
+                        ⭐                ⭐
 
-16 Install state ──▶ 17 Install wizard ──▶ 21 Package ──▶ 22 Clean test ──▶ 23 Updates
+16 Users ─────┐
+17 Storage ───┴──▶ independent, any time
 
-18 Posts ────────────────┐
-19 Menus ────────────────┼──▶ independent of the installer track
-20 SEO ──────────────────┘
+18 Install state ──▶ 19 Wizard ──▶ 20 Clean test ──▶ 21 Package ──▶ 24 Updates
+                        ⭐
 
-24 CLI  (after 22)
+25 CLI  (after 20)
 ```
 
-**Two tracks that do not block each other:** the *product* track (16 → 17 → 21 →
-22 → 23) and the *content modules* track (18, 19, 20). Phases 12–15 are quick
-wins that can be taken first or slotted between.
+**Two tracks that do not block each other** — the *authoring* track (14, 15, 22,
+23) and the *product* track (18 → 19 → 20 → 21 → 24).
 
-**Suggested sequence:** 12 → 13 → 14 → 16 → 17 → 22 → 21 → 15 → 18 → 19 → 20 →
-23 → 24.
+**Suggested sequence:**
+`12 → 13 → 14 → 15 → 16 → 18 → 19 → 20 → 21 → 17 → 22 → 23 → 24 → 25`
 
-Phase 22 before 21 is deliberate: prove the installer works before building
-packaging around it.
+Phase 13 before 14 because settings feed the AI prompts. Phase 20 before 21
+because there is no point packaging an installer that has not been proven.
 
 ---
 
-## Where AI fits
+## Where AI now sits
 
-The Installable Architecture document does not mention AI. It stays, and the
-merged product treats it as a first-class feature:
+AI is no longer one feature among several — after Phase 14 it is the primary
+way the CMS is used.
 
 | Phase | AI touchpoint |
 |-------|---------------|
-| 13 | Site description feeds every AI prompt — better settings, better output |
-| 17 | AI configuration becomes an **optional** installer step, skippable |
-| 18 | Post generation and editing work through the existing layer, no new code |
-| 20 | Meta descriptions generated from a page's own blocks |
-| 21 | `AI_API_KEY` must never be packaged — enforced by the packaging script |
+| 13 | Site description feeds every prompt |
+| 14 | **The editor itself** — tool-driven build, edit, add, delete, reorder |
+| 15 | Headers and footers authored the same way |
+| 19 | Optional, skippable installer step — the CMS installs without a key |
+| 21 | `AI_API_KEY` must never be packaged; enforced by the script |
+| 22 | Posts inherit the whole flow with no new AI code |
+| 23 | Meta descriptions generated from a page's own blocks |
 
-The AI layer is per-installation: each customer supplies their own key, and no
-key is ever bundled.
+Each customer supplies their own key. None is ever bundled.
 
 ---
 
@@ -373,20 +449,33 @@ key is ever bundled.
 
 | Risk | Where | Mitigation |
 |------|-------|------------|
-| Installer half-fails, leaving a broken database | 17 | Test connection before any write; make each step recoverable; test on empty databases repeatedly |
-| Runtime-config decision made late | 17 | Decide A vs B on day one of the phase |
-| A secret ships inside a ZIP | 21 | Packaging script fails loudly rather than filtering silently |
-| Migration damages customer data | 23 | Backup + verified restore before any update, documented in 12 |
+| **AI round trip still unverified** | before 14 | Blocking. The editor depends on it entirely |
+| AI misreads an instruction and mangles a page | 14 | Undo stack, change summary, manual fallback, nothing saved until Save |
+| Cost per edit rises with a tool loop | 14 | Show usage; keep the manual path for small fixes |
+| Ambiguous header/footer match | 15 | Specificity rule, and flag genuine ties rather than choose silently |
+| Installer half-fails, leaving a broken database | 19 | Test connection before any write; recoverable steps; repeat on empty databases |
+| Runtime-config decision made late | 19 | Decide A vs B on day one |
+| A secret ships inside a ZIP | 21 | Packaging fails loudly rather than filtering silently |
+| Migration damages customer data | 24 | Verified restore before any update, documented in 12 |
 | Scope drift into multi-tenant SaaS | throughout | One deployment per customer. Not negotiable without re-architecting |
+
+---
+
+## Decisions taken
+
+| Question | Decision |
+|----------|----------|
+| Manual editing after the AI editor? | **Kept as a fallback** — AI-first, but a typo should not need an API call |
+| Header/footer display conditions | **Everywhere / only on / except on**, most specific wins |
+| Undo depth | **Session undo/redo stack**, covering AI and manual changes alike |
+| Page storage | **Stays a validated component tree** — it is what makes AI edits checkable |
+| Tenancy | **One deployment per customer**, separate database |
 
 ---
 
 ## Still outstanding from earlier work
 
-- **A successful AI round trip has never been observed** — no API key has been
-  available. Worth closing before Phase 13, since settings feed the prompts.
-- **No rate limiting on sign-in.** scrypt makes each attempt cost ~100ms, which
-  is friction but not a control. Worth folding into Phase 14.
-- **The public site is `force-dynamic`.** Correct, but every request hits the
-  database. Caching with revalidate-on-save is worth doing before a real
-  customer site goes live.
+- **A successful AI round trip has never been observed.** Now blocking Phase 14.
+- **No rate limiting on sign-in** — folded into Phase 16.
+- **The public site is `force-dynamic`** — every request hits the database.
+  Worth caching with revalidate-on-save before a real customer site goes live.
