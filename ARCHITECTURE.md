@@ -125,13 +125,26 @@ Always `import { db } from "@/lib/db"`. Never construct a client elsewhere.
 | Model       | Purpose                                                        |
 | ----------- | -------------------------------------------------------------- |
 | `User`      | Authentication (minimal for the MVP)                            |
-| `Project`   | The website being managed. One per installation.                |
+| `Project`   | The website being managed. One per installation. Name, description and `siteUrl` are edited in Settings |
 | `Page`      | Title, slug, status, and the structured `content` JSON          |
 | `Media`     | Metadata for uploaded files; the files live in `public/uploads` |
 | `AiSetting` | Provider, model and API key. Single row.                        |
+| `PageRevision` | What a page looked like *before* a save replaced it             |
+| `Installation` | That this deployment is set up, when, and with which version    |
 
 `Page` is unique on `(projectId, slug)` — two pages in a project cannot share a
 URL. Deleting a project cascades to its pages and media.
+
+`Project.siteUrl` is nullable on purpose: a site being built has no domain yet,
+and the CMS has to work before one exists. When it is set, the public site uses
+it as `metadataBase` so pages carry an absolute canonical URL. When it is not,
+**no canonical link is emitted at all** — inventing one would tell search
+engines the real page lives somewhere else, which is worse than saying nothing.
+
+The value is normalised before storage (scheme forced to `http`/`https`, bare
+domains given `https://`, trailing slash, query and fragment removed) so two
+people typing the same address store the same string. `generateMetadata` still
+re-parses it defensively, because a row can be edited outside the app.
 
 ---
 
@@ -646,11 +659,71 @@ be turned into an open redirect.
 `/uploads/*` is served as static files and is public, the same as on any CMS.
 Do not put anything confidential in the media library.
 
+### Rate limiting
+
+Ten failed sign-ins in fifteen minutes blocks further attempts for fifteen
+minutes, counted against **both** the email and the client IP. Per-email alone
+would let an attacker spread guesses across accounts; per-IP alone would let a
+botnet through. `x-forwarded-for` is client-settable unless you control the
+proxy in front, which is exactly why the email counter exists beside it.
+
+The check runs *before* any password work, so a blocked attacker cannot even
+make the server spend scrypt's ~100 ms per guess. Only failures count, so
+signing in repeatedly during a normal day never accumulates toward a lockout.
+
+**The counters live in a Map in the process**, not in the database or Redis.
+This is one Node process per customer, so that Map sees every attempt reaching
+the application. Two consequences, stated rather than hidden: a restart clears
+the counters, and this does not survive horizontal scaling. If this ever runs
+behind more than one process, `lib/auth/rate-limit.ts` is the file that must
+change — the guarantee here does not stretch to cover that.
+
 ### Known gaps
 
-No password reset, no rate limiting on sign-in attempts, no roles, and no
-second factor. Each is a real gap rather than a hidden one; rate limiting is
-the one I would add next.
+No second factor and no roles. Password reset is a CLI command rather than an
+emailed link, which is a deliberate trade — see the decision log — not an
+omission.
+
+## Page revisions
+
+Every save records the content the page had **before** it, so each row is a
+state you can return to and the current page is never stored twice. The
+alternative — snapshotting the incoming version — duplicates whatever is live
+and makes "restore" mean "restore the second-newest", which is one indirection
+nobody wants to reason about mid-panic.
+
+`snapshotBeforeSave` runs ahead of the write and **cannot fail the save**. If
+the history write throws it is logged and the save proceeds: trading a working
+editor for a history feature is the wrong way round.
+
+**Pruning happens on write, not on a schedule.** After each insert, anything
+beyond `PAGE_REVISION_LIMIT` for that page is deleted. A cron job would be one
+more thing to install and one more thing to forget; this keeps the table
+bounded at every moment with no operator step.
+
+Restoring is itself a save, so the version being replaced is captured on the
+way out. That is the difference between a history and a trapdoor — you can
+always undo an undo. Restored content also goes back through `parsePageDocument`,
+because a revision stored before a block-schema change may contain component
+types that no longer exist, and old history must not be a route around today's
+rules.
+
+`userEmail` is denormalised alongside the relation, which is set null when an
+account is deleted. An audit trail that erases itself when someone leaves the
+company is not an audit trail.
+
+### Comparison is structural
+
+`diffDocuments` matches components by id — assigned once and never reused — so a
+component that moved is recognised as the same component rather than as one
+deletion plus one addition. A character diff of the JSON would be accurate and
+useless; what a person needs before restoring is "this brings back the
+testimonials and undoes the hero rewrite".
+
+The labels are written from the reader's point of view. A component present in
+the revision and missing now is one that restoring *brings back*, so it reads
+**restores**, in green — not "removed", in red, which is what the raw diff
+direction would suggest and the opposite of what the button will do.
 
 ## Media
 
@@ -685,6 +758,32 @@ with no `node:fs` and no `server-only`, because the upload form runs in the
 browser and has to display them. `media.ts` holds the filesystem work and
 imports the rules from there, so there is still one source of truth for what
 may be uploaded.
+
+### Two entry points, one pipeline
+
+Files can be added from the Media screen or from the editor's image picker.
+Both post to the **same** `uploadMediaAction`, so there is one place where a
+file is validated, named and written — and one library it lands in. A second
+upload path would be a second set of rules to keep in step, and the one that
+gets forgotten is the one that lets an SVG through.
+
+Making that work needed exactly two additions, neither of them logic: an
+optional `alt` field on the form data, and the created row in the action's
+return value. The editor needs the row so it can select the new image
+immediately; the Media screen ignores it and re-renders from the database as
+before.
+
+The picker asks for alt text **before** sending, seeded from the filename.
+Alt text is the field most often skipped, and the moment someone has just
+chosen a picture is the one moment they can describe it without effort.
+
+Dropping a file onto the image thumbnail does not upload silently — it opens
+the picker with that file staged, so both routes converge on the same flow and
+neither can quietly skip the description step.
+
+Client-side type and size checks exist for speed of feedback only. They are
+explicitly not a control: `checkUpload` on the server re-reads the bytes and is
+the only opinion that decides whether a file is stored.
 
 ### Deleting something in use
 
@@ -738,3 +837,44 @@ file, so the two do not drift apart.
 | scrypt from `node:crypto`, no dependency    | Memory-hard, ships with Node, no native build step on Windows                  |
 | Same work and message for unknown accounts  | Otherwise sign-in timing enumerates who has an account                        |
 | Prisma 7 over pinning to 6                  | Current release; the driver-adapter migration would be unavoidable later      |
+| Settings action takes no project id         | One site per install; letting a POST name its own target row grants a capability the guard never checks |
+| Site URL normalised before storage          | Two people typing the same address must store the same string                 |
+| Only `http`/`https` accepted for site URL   | A stored `javascript:` URL eventually gets rendered as a link                  |
+| No site URL means no canonical link         | A guessed domain actively points search engines at the wrong page              |
+| One upload action, two entry points         | A second path is a second set of rules, and the forgotten one lets an SVG through |
+| The upload action returns the created row   | The editor must select the new image at once; this avoids an editor-only twin  |
+| Dropping a file opens the picker            | Both routes then ask for alt text, instead of one silently skipping it         |
+| Alt text seeded from the filename           | Correcting three words happens; composing a sentence gets skipped              |
+| Revisions store the *outgoing* content      | Every row is a state you can return to; current is never duplicated           |
+| A snapshot may never fail a save            | History is worth less than the editor continuing to work                      |
+| Prune revisions on write, not on a schedule | Bounded at every moment, with no cron job to install or forget                 |
+| Restore is itself a save                    | The version you leave is captured, so a restore can be undone                  |
+| Revisions open in the same tab, not a new one | A restore in a second tab would be silently undone by one Save in the editor  |
+| The install lock is a database row           | A deployment is the database it points at, not the directory it was copied from |
+| `isInstalled()` fails closed                 | A database outage must never make a live deployment look like a fresh one     |
+| `/install` refuses with a screen, not a redirect | "Already completed" answers the question; a bounce to /login invites guessing |
+| No `siteUrl` on `Installation`               | Phase 13 made it editable on `Project`; a copy would be wrong after the first edit |
+| Backfill migration for existing deployments  | Otherwise a live site advertises its own installer as available               |
+| Unknown recorded version treated as no baseline | A guessed version would give the update check something false to compare against |
+| Installer brings its own Prisma client       | It has the credentials already; the app's client can stay eager and simple    |
+| `.env` + one restart, not a runtime config file | Avoids a second secret to protect, ship-proof and reason about precedence for |
+| The restart is the last line, not a step     | Nothing can go wrong at a point where everything has already been written     |
+| Missing table ≠ unreachable database         | Failing closed on both would make the installer refuse the empty database it exists for |
+| `prisma` moved to `dependencies`             | `migrate deploy` must run in a production install, where devDependencies are absent |
+| Prisma CLI spawned via `process.execPath`    | No shell, so no `.cmd`/`sh` divergence and no password reaching a shell       |
+| Command output redacted before display       | Prisma echoes the datasource URL, which contains the password                 |
+| The `Installation` row is written last       | A failed install must not bar its own retry                                   |
+| `db` built on first use, behind a Proxy      | Constructing at import made `/install` unreachable without the file it exists to write |
+| `postinstall` runs `prisma generate`         | The client is generated code, so a fresh `npm ci` otherwise cannot build      |
+| An empty site's root explains itself         | A 404 on a newly installed site reads as broken rather than empty             |
+| Re-parse restored content                   | Old history must not be a route around today's block rules                     |
+| Structural diff, not textual                | "Brings back the testimonials" is actionable; "byte 4,812 changed" is not      |
+| Diff labels written as what *restoring* does | The button's effect and the label must agree, even when the diff direction doesn't |
+| `userEmail` denormalised on revisions       | History that erases itself when someone leaves is not history                  |
+| Last account cannot be deleted              | A CMS with no users has no way back in short of SQL                            |
+| Delete count checked in the action          | The other account may have gone between rendering the button and clicking it   |
+| Current password required to change it      | Otherwise a borrowed screen or stolen cookie becomes a stolen account          |
+| Rate limiting in-process, not in a table    | One process per customer sees every attempt; no Redis, no write per failure    |
+| Count failures against email *and* IP       | Per-email alone spreads across accounts; per-IP alone lets a botnet through    |
+| CLI password reset, not an emailed link     | SMTP is a large dependency for a product whose operator has a terminal         |
+| Reset revokes every session for the account | A reset that leaves old sessions working has not taken the account back        |

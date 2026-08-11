@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { ItemsEditor } from "@/components/editor/items-editor";
 import { MediaPicker } from "@/components/editor/media-picker";
+import { imageFromDrop } from "@/components/editor/use-media-upload";
 import type { PropField } from "@/lib/blocks/schema";
 
 /**
@@ -126,6 +127,10 @@ function ImageField({
   currentAlt: string;
 }) {
   const [picking, setPicking] = useState(false);
+  // A file dropped straight onto the thumbnail. It opens the picker with the
+  // file already staged, so dropping and choosing end in the same place.
+  const [dropped, setDropped] = useState<File | null>(null);
+  const [dragging, setDragging] = useState(false);
   const src = String(value ?? "");
 
   return (
@@ -137,8 +142,39 @@ function ImageField({
         {field.label}
       </label>
 
-      <div className="mb-2 grid aspect-video place-items-center overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100">
-        {src ? (
+      <div
+        onDragOver={(event) => {
+          // Without preventDefault the browser opens the dropped file and the
+          // unsaved page goes with it.
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={(event) => {
+          // Moving onto a child element fires dragleave on the parent, which
+          // would flash the highlight off and on. Only a genuine exit counts.
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setDragging(false);
+          }
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          const file = imageFromDrop(event.dataTransfer);
+          if (!file) return;
+          setDropped(file);
+          setPicking(true);
+        }}
+        className={`mb-2 grid aspect-video place-items-center overflow-hidden rounded-lg border bg-neutral-100 ${
+          dragging
+            ? "border-2 border-dashed border-neutral-900 bg-neutral-200"
+            : "border-neutral-200"
+        }`}
+      >
+        {dragging ? (
+          <span className="text-xs font-medium text-neutral-700">
+            Drop to upload
+          </span>
+        ) : src ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={src}
@@ -146,7 +182,9 @@ function ImageField({
             className="max-h-full max-w-full object-contain"
           />
         ) : (
-          <span className="text-xs text-neutral-400">No image</span>
+          <span className="px-2 text-center text-xs text-neutral-400">
+            No image — choose one, or drop a file here
+          </span>
         )}
       </div>
 
@@ -181,10 +219,14 @@ function ImageField({
       {picking ? (
         <MediaPicker
           currentAlt={currentAlt}
+          initialFile={dropped}
           onPick={(changes) =>
             onChangeFields ? onChangeFields(changes) : onChange(changes.src)
           }
-          onClose={() => setPicking(false)}
+          onClose={() => {
+            setPicking(false);
+            setDropped(null);
+          }}
         />
       ) : null}
     </div>

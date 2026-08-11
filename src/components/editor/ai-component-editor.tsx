@@ -36,7 +36,8 @@ export function AiComponentEditor({
 }: {
   pageId: string;
   node: ComponentNode;
-  onApply: (props: Record<string, unknown>) => void;
+  /** The instruction is passed along so a saved revision can say what produced it. */
+  onApply: (props: Record<string, unknown>, instruction?: string) => void;
 }) {
   const [instruction, setInstruction] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +68,7 @@ export function AiComponentEditor({
       }
 
       setPreviousProps(before);
-      onApply(result.props);
+      onApply(result.props, trimmed);
       setInstruction("");
     });
   }

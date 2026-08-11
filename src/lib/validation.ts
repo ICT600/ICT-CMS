@@ -1,15 +1,18 @@
 import type { PageStatus } from "@/generated/prisma/enums";
 
 /**
- * Input validation for page forms.
+ * Input validation for admin forms - pages and settings.
  *
- * Written by hand rather than pulled from a library. There are three fields,
- * so a validation library would be more code to learn than to write. When we
- * reach AI responses in Phase 7 - arbitrary JSON from a model, with nested
- * component trees - a schema library earns its place and we will add one.
+ * Written by hand rather than pulled from a library. There are a handful of
+ * fields, so a validation library would be more code to learn than to write.
+ * When we reach AI responses in Phase 7 - arbitrary JSON from a model, with
+ * nested component trees - a schema library earns its place and we will add one.
  *
  * The important principle either way: NEVER trust what arrives from a form.
  * A Server Action is reachable by any POST request, not only by our own UI.
+ *
+ * This file must stay free of server-only imports: `slugify` is used by client
+ * components too.
  */
 
 /** Which field failed, and why - keyed so the form can show errors inline. */
@@ -97,4 +100,129 @@ export function validatePageInput(formData: FormData): ValidationResult {
   }
 
   return { ok: true, values };
+}
+
+// ---------------------------------------------------------------------------
+// Site settings
+// ---------------------------------------------------------------------------
+
+export type SettingsFieldErrors = Partial<
+  Record<"name" | "description" | "siteUrl", string>
+>;
+
+export type SettingsFormValues = {
+  name: string;
+  description: string;
+  siteUrl: string;
+};
+
+export type SettingsFormState = {
+  status: "idle" | "saved" | "error";
+  message?: string;
+  fieldErrors?: SettingsFieldErrors;
+  /** Echoed back so a failed submit does not discard what was typed. */
+  values?: SettingsFormValues;
+};
+
+export const IDLE_SETTINGS_FORM_STATE: SettingsFormState = { status: "idle" };
+
+const MAX_NAME_LENGTH = 120;
+
+/**
+ * The description is fed into every AI prompt, so its length is a real cost
+ * paid on every generation, not just a database concern. Long enough for a
+ * useful paragraph, short enough that it cannot quietly become the prompt.
+ */
+const MAX_DESCRIPTION_LENGTH = 500;
+
+const MAX_URL_LENGTH = 300;
+
+/**
+ * Normalise a site URL, or explain why it cannot be used.
+ *
+ * Deliberately strict about the scheme. A stored `javascript:` URL would later
+ * be rendered as a link somewhere, and "somewhere" is exactly the kind of
+ * assumption that turns into a vulnerability. Only http and https survive.
+ *
+ * The trailing slash is stripped so `${siteUrl}/about` never produces a double
+ * slash, and so two people typing the same address store the same string.
+ */
+export function normaliseSiteUrl(
+  input: string
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  const trimmed = input.trim();
+
+  // Blank is valid: a site being built has no domain yet.
+  if (!trimmed) return { ok: true, value: null };
+
+  if (trimmed.length > MAX_URL_LENGTH) {
+    return { ok: false, error: `Keep the URL under ${MAX_URL_LENGTH} characters.` };
+  }
+
+  // "example.com" is what people type. Assume https rather than rejecting it.
+  const candidate = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    return { ok: false, error: "That is not a valid URL. Example: https://example.com" };
+  }
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return { ok: false, error: "The URL must start with http:// or https://" };
+  }
+
+  if (!url.hostname.includes(".") && url.hostname !== "localhost") {
+    return { ok: false, error: "That does not look like a domain. Example: https://example.com" };
+  }
+
+  // Keep any sub-path (some sites live at /shop) but drop a bare trailing
+  // slash, query string and fragment - none of which belong in a base URL.
+  const path = url.pathname === "/" ? "" : url.pathname.replace(/\/+$/, "");
+
+  return { ok: true, value: `${url.protocol}//${url.host}${path}` };
+}
+
+export type SettingsValidationResult =
+  | { ok: true; values: SettingsFormValues; siteUrl: string | null }
+  | { ok: false; fieldErrors: SettingsFieldErrors; values: SettingsFormValues };
+
+export function validateSettingsInput(
+  formData: FormData
+): SettingsValidationResult {
+  const name = String(formData.get("name") ?? "").trim();
+  const description = String(formData.get("description") ?? "").trim();
+  const rawSiteUrl = String(formData.get("siteUrl") ?? "").trim();
+
+  const fieldErrors: SettingsFieldErrors = {};
+
+  if (!name) {
+    fieldErrors.name = "A site name is required.";
+  } else if (name.length > MAX_NAME_LENGTH) {
+    fieldErrors.name = `Keep the name to ${MAX_NAME_LENGTH} characters or fewer.`;
+  }
+
+  if (description.length > MAX_DESCRIPTION_LENGTH) {
+    fieldErrors.description = `Keep the description to ${MAX_DESCRIPTION_LENGTH} characters or fewer.`;
+  }
+
+  const url = normaliseSiteUrl(rawSiteUrl);
+  if (!url.ok) fieldErrors.siteUrl = url.error;
+
+  // Echo back the normalised URL when it parsed, so a successful save shows
+  // the person what was actually stored rather than what they typed.
+  const values: SettingsFormValues = {
+    name,
+    description,
+    siteUrl: url.ok ? (url.value ?? "") : rawSiteUrl,
+  };
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return { ok: false, fieldErrors, values };
+  }
+
+  return { ok: true, values, siteUrl: url.ok ? url.value : null };
 }

@@ -52,7 +52,7 @@ would produce a broken feature.
 
 ---
 
-## Completed — Phases 1–11
+## Completed — Phases 1–14, 18, 20, 22, 23, 24
 
 | # | Phase | Delivered |
 |---|-------|-----------|
@@ -67,6 +67,14 @@ would produce a broken feature.
 | 9 | Responsive preview + public site | iframe device switcher, `/[[...slug]]` |
 | 10 | Media library | Magic-byte validation, picker, usage-aware delete |
 | 11 | Authentication | scrypt, DB sessions, per-action guards, `/setup` |
+| 12 | Operations documentation | `OPERATIONS.md` — backup, **verified** restore drill, deployment, update checklist |
+| 13 | Editable settings | Name, description and site URL; `siteUrl` feeds public page metadata |
+| 14 | Uploads inside the editor | Upload panel and drag-and-drop in the image picker, through the same action |
+| 18 | Page revisions | Snapshot before every save, structural comparison, restore-as-a-save, pruned on write |
+| 20 | Users and administrators | `/admin/users`, own-password change, last-account guard, CLI reset, sign-in rate limiting |
+| 22 | Installation state and lock | `Installation` row, version recorded and shown, `/install` refuses with a real screen |
+| 23 | Installation wizard | Seven steps at `/install`; installer-owned Prisma client, so the only restart is the last line |
+| 24 | Clean-environment install test | Two installs from a fresh tree into two empty databases; `RELEASE-CHECKLIST.md`; five install-only bugs fixed |
 
 > **Blocking gap:** a successful AI round trip has never been observed — no API
 > key has been available. Tolerable while AI was one feature among many. Once
@@ -76,38 +84,66 @@ would produce a broken feature.
 
 # Track A — Authoring
 
-## Phase 12 — Operations documentation
+## Phase 12 — Operations documentation ✅ done
 
 **Goal.** Make the data that already exists survivable.
 
 There is no written procedure for backing up or restoring a customer's content.
 That is the gap that loses work.
 
-- `pg_dump` / `pg_restore` with a *verified restore* step
-- `public/uploads/` backup guidance — the database is not the whole site
-- Production deployment: `npm ci` → `npm run build` → `npm start`
-- Pre-update checklist: back up, restore into a scratch database, then update
-- `OPERATIONS.md`, referenced from the README
+- ✅ `pg_dump` / `pg_restore` with a *verified restore* step
+- ✅ `public/uploads/` backup guidance — the database is not the whole site
+- ✅ Production deployment: `npm ci` → `npm run build` → `npm start`
+- ✅ Pre-update checklist: back up, restore into a scratch database, then update
+- ✅ `OPERATIONS.md`, referenced from the README
+
+**Delivered.** The restore drill was *executed*, not just written: a `-Fc` dump
+of the live database restored into a scratch database, row counts compared
+across all six tables, page block counts compared (13 / 9 / 1 / 0) and the
+`_prisma_migrations` history confirmed to survive — which is what makes the
+"migrate a scratch copy before updating" step in §7 valid. Scratch database
+dropped afterwards; nothing live was touched.
+
+The deployment section is **documented but not executed** — this project has
+only ever run under `npm run dev`. The section says so in place rather than
+implying otherwise. Phase 23's wizard supersedes most of it.
 
 **Covers** §14, §17 · **Size** S · **Risk** none
 
 ---
 
-## Phase 13 — Editable settings
+## Phase 13 — Editable settings ✅ done
 
 **Goal.** Change your site's name without opening `psql`.
 
 Also a prerequisite for the AI editor: the site description is fed into every
 prompt, so a good one measurably improves output.
 
-- Editable name, description, **site URL** (§5 asks for it; nothing stores it)
-- Server Action following the existing validation and auth pattern
+- ✅ Editable name, description, **site URL** (§5 asks for it; nothing stores it)
+- ✅ Server Action following the existing validation and auth pattern
+
+**Delivered.** `Project.siteUrl` added by migration `add_site_url`.
+`updateSettingsAction` guards with `getActionUser()` and takes **no project id
+from the form** — the row it writes is the one `getCurrentProject()` returns,
+because a public POST endpoint has not earned the right to name its own target.
+
+The site URL is normalised on the way in: a bare `example.com` becomes
+`https://example.com`, trailing slashes, query strings and fragments are
+stripped, and anything that is not `http`/`https` is refused — a stored
+`javascript:` URL would eventually be rendered as a link. 29 assertions in
+`npm run test:settings`.
+
+Rather than store a value nothing reads, the site URL now feeds
+`metadataBase` on the public site, so published pages carry a correct absolute
+`<link rel="canonical">`. **Blank emits no canonical at all** — a guessed
+domain would actively tell search engines the real page is elsewhere. Both
+branches verified in the browser.
 
 **Covers** §8 · **Size** S · **Risk** low
 
 ---
 
-## Phase 14 — Uploads from inside the editor
+## Phase 14 — Uploads from inside the editor ✅ done
 
 **Goal.** Add an image while building a page, without leaving for the Media
 screen — and have it land in the library like any other file.
@@ -130,6 +166,20 @@ have to open Media in another tab first.
 
 **Why it is small:** the pipeline already exists. This is a second entry point
 to it, not a second implementation.
+
+**Delivered.** `uploadMediaAction` gained two things and no new logic: an
+optional `alt` field, and the created row in its return value. That return is
+what lets the editor select the new image immediately — and is the reason there
+is one action rather than an editor-only twin.
+
+Dropping a file on the image thumbnail **opens the picker with the file already
+staged**, so dropping and clicking end in the same flow and both ask for alt
+text. The alt field is seeded from the filename, because correcting three words
+is something people do and composing a sentence is something they skip.
+
+Client-side type and size checks were added for a faster answer, and are
+explicitly a courtesy: the server re-checks everything and remains the only
+opinion that counts.
 
 **Covers** direct request · **Size** S · **Risk** low
 
@@ -280,18 +330,41 @@ will get, so the rule is never a mystery.
 
 ---
 
-## Phase 18 — Page revisions ▸ suggested
+## Phase 18 — Page revisions ▸ suggested ✅ done
 
 **Goal.** Recover a page after a bad change, including a bad AI change.
 
 The single most valuable safety net once the editor is conversational. Session
 undo disappears on reload; this does not.
 
-- A snapshot on every save, retaining the last N (configurable, default 20)
-- Compare a revision with what is current
-- Restore a revision as a new save, never destroying what came after
-- Records who and what — a person's edit, or which AI instruction produced it
-- Prune on a schedule so the table cannot grow without bound
+- ✅ A snapshot on every save, retaining the last N (configurable, default 20)
+- ✅ Compare a revision with what is current
+- ✅ Restore a revision as a new save, never destroying what came after
+- ✅ Records who and what — a person's edit, or which AI instruction produced it
+- ✅ Prune ~~on a schedule~~ **on write** so the table cannot grow without bound
+
+**Delivered.** A revision holds the content a page had **before** a save
+replaced it, not after. Every row is therefore a state you can return to and
+the current page is never stored twice.
+
+Pruning happens on write rather than on a schedule — a deliberate deviation. A
+cron job is one more thing to install and one more thing to forget; trimming
+after each insert keeps the table bounded at every moment with no operator step
+at all. `PAGE_REVISION_LIMIT` sets the depth; 0 disables history.
+
+Comparison is **structural, not textual**: components are matched by id, so a
+component that moved is recognised rather than reported as one deletion and one
+addition. Labels are written from the reader's point of view — a component
+missing from the page now is one that restoring *brings back*, so it reads
+"restores" in green rather than "removed" in red.
+
+A snapshot can never fail a save. If the history write throws, it is logged and
+the save proceeds: trading a working editor for a history feature would be the
+wrong way round.
+
+AI attribution is threaded from the panel that produced it, so a revision can
+say *"make the hero more premium"* rather than merely "AI". Undoing an AI change
+drops the attribution rather than crediting the AI with taking it back.
 
 **Why here:** Phases 16 and 17 both let AI rewrite large amounts at once. This
 is the phase that makes that comfortable rather than nervous.
@@ -323,15 +396,37 @@ list.
 
 # Track B — The installable product
 
-## Phase 20 — Users and administrator management
+## Phase 20 — Users and administrator management ✅ done
 
-- `/admin/users` — list, add, remove
-- Change your own password (requires the current one)
-- **Refuse to delete the last account** — otherwise the CMS locks itself out
-- Deleting a user revokes their sessions (cascade already in the schema)
-- Password reset by one-time link, or a documented CLI reset
-- **Rate limiting on sign-in** — currently absent; scrypt's ~100 ms per attempt
-  is friction, not a control
+- ✅ `/admin/users` — list, add, remove
+- ✅ Change your own password (requires the current one)
+- ✅ **Refuse to delete the last account** — otherwise the CMS locks itself out
+- ✅ Deleting a user revokes their sessions (cascade already in the schema)
+- ✅ Password reset by ~~one-time link~~ **a documented CLI reset**
+- ✅ **Rate limiting on sign-in**
+
+**Delivered.** The last-account check counts users *in the action*, not in the
+page that rendered the button — between render and click, someone else may have
+deleted the other account.
+
+**Password reset is CLI, not email.** `npm run auth:reset -- <email>` generates
+or accepts a password and **revokes every session for that account**; a reset
+that leaves old sessions working has not taken the account back. A one-time
+link would need SMTP, which is a large dependency to add to a product whose
+selling point is that it installs anywhere — and whose operator has a terminal.
+
+**Rate limiting is in-process**, a Map rather than a table or Redis. This is one
+Node process per customer, so that Map sees every attempt that reaches the
+application. The costs are stated in the file rather than hidden: a restart
+clears the counters, and it does not survive horizontal scaling — if this ever
+runs behind more than one process, that file is what must change.
+
+Attempts count against **both** the email and the IP. Per-email alone lets an
+attacker spread guesses across accounts; per-IP alone lets a botnet through.
+`x-forwarded-for` is client-settable unless you control the proxy, which is
+precisely why the email counter exists beside it. Only failures count, so a busy
+afternoon of signing in never accumulates toward a lockout. 9 assertions in
+`npm run test:auth`.
 
 **Covers** §8, §9 · **Size** M · **Risk** low
 
@@ -353,19 +448,80 @@ list.
 
 ---
 
-## Phase 22 — Installation state and lock
+## Phase 22 — Installation state and lock ✅ done
 
-- `Installation` table: `installedAt`, `cmsVersion`, `siteUrl`
-- CMS version from `package.json`, recorded at install, shown in the admin
-- `/install` refuses when installed, with an **"Installation already
+- ✅ `Installation` table: `installedAt`, `cmsVersion`, ~~`siteUrl`~~
+- ✅ CMS version from `package.json`, recorded at install, shown in the admin
+- ✅ `/install` refuses when installed, with an **"Installation already
   completed"** screen — not a silent redirect
-- No public route can reset or reinstall
+- ✅ No public route can reset or reinstall
+
+**Delivered.** **No `siteUrl` on this table** — a deliberate departure. The
+roadmap listed one, but Phase 13 has since put an editable `siteUrl` on
+`Project`, and a second copy here would be wrong the first time anybody changed
+it in Settings.
+
+**The lock is the row's existence, in the database rather than a file.** A
+deployment is defined by the database it points at — that is the tenancy model
+— so a copied directory or a rebuilt container aimed at an existing database is
+correctly seen as installed, while the same code against an empty one is not.
+
+`isInstalled()` **fails closed**: if the database cannot be read it answers
+"installed". A transient outage must never make a live deployment look fresh,
+because the failure mode is reinstalling over real content.
+
+A second migration backfills the row for deployments that predate the table,
+dated from the earliest account. Without it an existing site would advertise
+its own `/install` as available. The version is recorded as `unknown` rather
+than guessed, and treated as "no baseline" so Phase 26's update check is not
+handed a false one.
+
+`recordInstallation` uses `create` and swallows the duplicate-key error, so two
+concurrent first-run requests produce one installation and the loser cannot
+overwrite the winner's `installedAt`.
 
 **Covers** §10, §16 · **Size** S · **Risk** low — must land *before* Phase 23
 
 ---
 
-## Phase 23 — The installation wizard ★
+## Phase 23 — The installation wizard ★ ✅ done
+
+**Decision taken: option A**, with one change that removes its only real cost.
+The installer **brings its own Prisma client**, built from the credentials just
+typed, and runs `prisma migrate deploy` in a child process with `DATABASE_URL`
+in that child's environment. Neither touches the singleton in `lib/db.ts`, so
+the whole wizard completes without a restart and the restart lands on the
+*success* screen — a line of instructions, not a step in the flow that can go
+wrong.
+
+Option B was rejected on cost rather than difficulty: a runtime config file
+holding database credentials is a new secret to gitignore, permission-restrict
+and keep out of the Phase 25 ZIP, it travels silently when a directory is
+copied, and it needs precedence rules against the environment variable.
+Revisit it only if this must install somewhere the operator cannot restart the
+process.
+
+**Two bugs this found, both fatal to a real install and neither visible on a
+developed machine:**
+
+- `isInstalled()` and `getInstallation()` threw on an empty database, because
+  the `Installation` table does not exist before the first migration. Failing
+  closed was right for an unreachable database and exactly wrong here: the
+  wizard would have refused to run on the only kind of database it exists to
+  install into. Missing-table is now told apart from unreachable.
+- The public site returned 500 rather than "nothing here yet" on a
+  pre-migration database, so a new operator's first visit to their own homepage
+  was an error page.
+
+Driver errors are mapped to actionable text (*"Nothing is listening on that
+host and port. Is PostgreSQL running?"*), which required walking the error's
+`cause` chain — Prisma wraps the driver, so the outer message says only
+"Invalid `prisma.$queryRaw()` invocation" and matching on it silently fell
+through.
+
+Command output is shown verbatim so failures are diagnosable, with the
+password redacted on the way out — Prisma echoes the datasource URL on several
+paths, which would otherwise print it on screen.
 
 ```
 /install
@@ -395,9 +551,10 @@ re-reads per request; Node does not.
 | **A.** Write `.env`, ask for a restart | Simple, predictable. One manual step in a guided flow |
 | **B.** Read `DATABASE_URL` from a runtime config file, lazily | Fully guided, no restart. More moving parts, and the file becomes a secret to protect |
 
-*Recommendation:* **B for the database URL**, with the environment variable kept
-as an override. `lib/db.ts` already builds its client through a function, so the
-change is contained. **Decide on day one** — it shapes the rest.
+*Original recommendation:* B. **Decided: A**, because the installer never needs
+the app's client — it has the credentials in hand and can build its own. That
+removes the restart from the flow without adding a second secrets file. See the
+note at the top of this phase.
 
 **2. `prisma migrate deploy` needs the Prisma CLI**, currently a `devDependency`
 and absent from a production install. Move `prisma` to `dependencies` and invoke
@@ -408,15 +565,38 @@ real errors.
 
 ---
 
-## Phase 24 — Clean-environment installation test
+## Phase 24 — Clean-environment installation test ✅ done
 
 Everything before this was tested where the database, schema and config already
 existed. That is not the same as installing.
 
-- Fresh empty database, fresh unzip, no `.env`
-- Walk `/install` end to end; confirm migrations, admin, settings, lock
-- Repeat against a **second** database to prove installations stay isolated
-- A release checklist, run before every package
+- ✅ Fresh empty database, fresh unzip, no `.env`
+- ✅ Walk `/install` end to end; confirm migrations, admin, settings, lock
+- ✅ Repeat against a **second** database to prove installations stay isolated
+- ✅ A release checklist, run before every package — `RELEASE-CHECKLIST.md`
+
+**This phase earned its place.** Five bugs, all fatal to a real install, none
+visible on a developed machine:
+
+| Found | Why development never showed it |
+|---|---|
+| `npm ci` produced **no Prisma client**, so `next build` could not resolve `@/generated/prisma/client` | The client is generated and git-ignored; a dev machine always has one already |
+| **`lib/db.ts` threw at import** when `DATABASE_URL` was unset — so `/install`, the page whose job is to *write* `.env.local`, could not render without it. The installer was unreachable on exactly the installations it exists for | A dev machine always has `.env.local` |
+| `isInstalled()` **failed closed on a missing table**, so the wizard refused the empty database it was built to fill | The table always exists once you have migrated once |
+| The public site **500'd on a pre-migration database** | Same |
+| A fresh site **404'd at its own root** | A dev database always has pages |
+
+`db.ts` now builds its client on first use behind a Proxy rather than at import,
+which is the smallest change that makes the installer reachable while leaving
+every call site untouched. `postinstall` runs `prisma generate`.
+
+**Verified twice, through the browser**, on two empty databases from one clean
+tree: wizard rendered with no `.env.local`, connection tested, seven steps
+walked, migrations applied, account and site created, AI deliberately skipped,
+lock engaged afterwards. Both databases ended with exactly one user, one site
+and one installation row, neither touching the other. Failure paths confirmed to
+write nothing: a malformed AI key stopped the install with zero tables created
+and no `.env.local` on disk.
 
 **Covers** §18, §19 · **Size** M · **Risk** — where the installer's real bugs
 surface
@@ -644,7 +824,7 @@ Each customer supplies their own key. None is ever bundled.
 | Ambiguous header/footer match | 17 | Specificity rule; flag ties rather than choose silently |
 | Theme change breaks a block's contrast | 19 | Theme preview covering every block on every background |
 | Installer half-fails | 23 | Test connection before any write; recoverable steps; repeat on empty databases |
-| Runtime-config decision made late | 23 | Decide A vs B on day one |
+| ~~Runtime-config decision made late~~ | 23 | **Decided: A**, installer-owned client, restart on the success screen |
 | A secret ships inside a ZIP | 25 | Packaging fails loudly rather than filtering silently |
 | Public form spam or injection | 29 | Honeypot, rate limit, server-side validation, stored as data never markup |
 | Plugin breaks after a CMS update | 30 | Manifest version range; refuse to enable a mismatch |
@@ -671,6 +851,6 @@ Each customer supplies their own key. None is ever bundled.
 ## Still outstanding from earlier work
 
 - **A successful AI round trip has never been observed.** Now blocking Phase 16.
-- **No rate limiting on sign-in** — folded into Phase 20.
+- ~~No rate limiting on sign-in~~ — done in Phase 20, in-process.
 - **The public site is `force-dynamic`** — every request hits the database.
   Worth caching with revalidate-on-save before a real customer site goes live.

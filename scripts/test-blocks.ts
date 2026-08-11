@@ -26,6 +26,7 @@ import {
   buildComponentPropsJsonSchema,
   buildPageJsonSchema,
 } from "../src/lib/ai/schema";
+import { diffDocuments } from "../src/lib/blocks/diff";
 import { BLOCK_DEFINITIONS, getDefinition } from "../src/lib/blocks/schema";
 
 let passed = 0;
@@ -494,6 +495,70 @@ check(
   "visibility reaches the AI schema as an enum",
   JSON.stringify(propsSchemaFor("hero")?.properties?.visibility?.enum) ===
     JSON.stringify(["all", "hideOnMobile", "mobileOnly"])
+);
+
+console.log("\n9. Comparing a revision with the current page\n");
+
+const docA = parsePageDocument({
+  type: "page",
+  children: [
+    { id: "a", type: "hero", props: { heading: "Before" } },
+    { id: "b", type: "text", props: { text: "Kept" } },
+    { id: "c", type: "cta", props: {} },
+  ],
+});
+
+check(
+  "a document is identical to itself",
+  diffDocuments(docA, docA).identical
+);
+
+const removedOne = parsePageDocument({
+  type: "page",
+  children: [
+    { id: "a", type: "hero", props: { heading: "Before" } },
+    { id: "b", type: "text", props: { text: "Kept" } },
+  ],
+});
+
+check(
+  "a component missing from the page reads as 'restores'",
+  diffDocuments(docA, removedOne).totals.removed === 1
+);
+
+const addedOne = parsePageDocument({
+  type: "page",
+  children: [
+    ...docA.children,
+    { id: "d", type: "text", props: { text: "New" } },
+  ],
+});
+
+check(
+  "a component added since reads as 'deletes'",
+  diffDocuments(docA, addedOne).totals.added === 1
+);
+
+const editedHeading = updateComponentProps(docA, "a", { heading: "After" });
+const headingDiff = diffDocuments(docA, editedHeading);
+
+check("an edited prop is reported as changed", headingDiff.totals.changed === 1);
+check(
+  "the changed prop is named",
+  headingDiff.changes[0]?.fields.includes("heading") === true,
+  headingDiff.changes[0]?.fields
+);
+
+const reordered = moveComponent(docA, "a", 1);
+const moveDiff = diffDocuments(docA, reordered);
+
+check("a reorder is reported as a move", moveDiff.totals.moved > 0);
+check("a reorder changes no props", moveDiff.totals.changed === 0);
+
+check(
+  "an empty page against a full one restores everything",
+  diffDocuments(docA, parsePageDocument({ type: "page", children: [] })).totals
+    .removed === 3
 );
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

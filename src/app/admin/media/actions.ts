@@ -15,6 +15,15 @@ import { getCurrentProject } from "@/lib/project";
 export type UploadState = {
   status: "idle" | "error" | "uploaded";
   message?: string;
+  /**
+   * The row that was just created.
+   *
+   * The Media screen ignores this - it re-renders from the database anyway.
+   * The editor's picker needs it, because it has to select the new image the
+   * moment it arrives. Returning it here is what lets both entry points share
+   * one action instead of growing a second, editor-only upload path.
+   */
+  item?: MediaItem;
 };
 
 export async function uploadMediaAction(
@@ -47,6 +56,12 @@ export async function uploadMediaAction(
     return { status: "error", message: check.message };
   }
 
+  // Optional, and only the editor sends it: the picker asks for alt text at
+  // the moment of upload, which is when you actually know what the picture is.
+  // The Media screen omits the field and gets today's behaviour, an empty alt
+  // edited in place afterwards.
+  const alt = String(formData.get("alt") ?? "").trim().slice(0, 300);
+
   const storedFilename = buildStoredFilename(file.name, check.ext);
 
   let url: string;
@@ -60,8 +75,9 @@ export async function uploadMediaAction(
     };
   }
 
+  let created;
   try {
-    await db.media.create({
+    created = await db.media.create({
       data: {
         projectId: project.id,
         // The original name is kept as a human label only; `url` is what is
@@ -70,7 +86,7 @@ export async function uploadMediaAction(
         url,
         mimeType: check.mime,
         size: bytes.byteLength,
-        alt: "",
+        alt,
       },
     });
   } catch (error) {
@@ -83,7 +99,11 @@ export async function uploadMediaAction(
   revalidatePath("/admin/media");
   revalidatePath("/admin");
 
-  return { status: "uploaded", message: `Uploaded ${file.name}.` };
+  return {
+    status: "uploaded",
+    message: `Uploaded ${file.name}.`,
+    item: toMediaItem(created),
+  };
 }
 
 export async function updateMediaAltAction(
@@ -156,6 +176,24 @@ export type MediaItem = {
   size: number;
 };
 
+/** The browser-facing shape of a Media row. Kept in one place so the list and
+ * a fresh upload can never describe the same file differently. */
+function toMediaItem(row: {
+  id: string;
+  filename: string;
+  url: string;
+  alt: string | null;
+  size: number | null;
+}): MediaItem {
+  return {
+    id: row.id,
+    filename: row.filename,
+    url: row.url,
+    alt: row.alt ?? "",
+    size: row.size ?? 0,
+  };
+}
+
 /** Used by the editor's image picker, which cannot query the database itself. */
 export async function listMediaAction(): Promise<MediaItem[]> {
   if (!(await getActionUser())) return [];
@@ -169,11 +207,5 @@ export async function listMediaAction(): Promise<MediaItem[]> {
     take: 200,
   });
 
-  return media.map((item) => ({
-    id: item.id,
-    filename: item.filename,
-    url: item.url,
-    alt: item.alt ?? "",
-    size: item.size ?? 0,
-  }));
+  return media.map(toMediaItem);
 }

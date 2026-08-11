@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
-import { Card, PageHeader } from "@/components/ui/card";
+import { SettingsForm } from "@/components/admin/settings-form";
+import { Card, EmptyState, PageHeader } from "@/components/ui/card";
 import { getCurrentProject } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -8,49 +9,50 @@ export const metadata: Metadata = { title: "Settings" };
 export default async function AdminSettingsPage() {
   const project = await getCurrentProject();
 
+  if (!project) {
+    return (
+      <>
+        <PageHeader title="Settings" />
+        <EmptyState
+          title="No project yet"
+          description="Run `npm run db:seed` to create one, then come back here to name it."
+        />
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader
         title="Settings"
-        description="Project name, description and site URL."
+        description="Your site's name, what it is about, and where it lives."
       />
-      <Card className="p-5">
-        <h2 className="text-sm font-semibold text-neutral-900">
-          Current project
-        </h2>
-        {project ? (
-          <dl className="mt-4 space-y-3 text-sm">
-            <div className="flex justify-between gap-4">
-              <dt className="text-neutral-500">Name</dt>
-              <dd className="truncate font-medium">{project.name}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-neutral-500">Description</dt>
-              <dd className="max-w-md truncate text-neutral-700">
-                {project.description ?? "—"}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-neutral-500">Slug</dt>
-              <dd className="font-mono text-xs text-neutral-700">
-                {project.slug}
-              </dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="mt-3 text-sm text-neutral-500">
-            No project yet. Run{" "}
+
+      <div className="max-w-2xl space-y-5">
+        <SettingsForm
+          initialValues={{
+            name: project.name,
+            description: project.description ?? "",
+            siteUrl: project.siteUrl ?? "",
+          }}
+        />
+
+        <Card className="p-5">
+          <h2 className="text-sm font-semibold text-neutral-900">
+            Internal identifier
+          </h2>
+          <p className="mt-2 text-sm text-neutral-600">
             <code className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs">
-              npm run db:seed
-            </code>{" "}
-            to create one.
+              {project.slug}
+            </code>
           </p>
-        )}
-        <p className="mt-5 border-t border-neutral-200 pt-4 text-xs text-neutral-400">
-          Editing these values is read-only for now — the settings form arrives
-          alongside the setup wizard.
-        </p>
-      </Card>
+          <p className="mt-3 text-xs text-neutral-500">
+            Fixed at creation and not editable. Nothing on your public site uses
+            it — page URLs come from each page&apos;s own slug — so renaming the
+            site above does not change it.
+          </p>
+        </Card>
+      </div>
     </>
   );
 }

@@ -15,6 +15,7 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/admin/pages", label: "Pages", icon: "pages" },
   { href: "/admin/media", label: "Media", icon: "media" },
   { href: "/admin/ai", label: "AI", icon: "ai" },
+  { href: "/admin/users", label: "Users", icon: "users" },
   { href: "/admin/settings", label: "Settings", icon: "settings" },
 ];
 

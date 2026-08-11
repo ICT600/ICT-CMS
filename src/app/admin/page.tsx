@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { Card, EmptyState, PageHeader, StatCard } from "@/components/ui/card";
 import { Icon } from "@/components/ui/icon";
 import { getAiSettings } from "@/lib/ai/provider";
+import { getInstallation } from "@/lib/installation";
 import { getCurrentProject, getProjectStats } from "@/lib/project";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -43,6 +44,7 @@ export default async function AdminDashboardPage() {
 
   // Read on the server and reduced to a boolean plus the model name — the key
   // itself never leaves this function.
+  const installation = await getInstallation();
   const aiSettings = await getAiSettings();
   const aiConfigured = Boolean(aiSettings.apiKey);
   const aiModel = aiSettings.model;
@@ -79,9 +81,39 @@ export default async function AdminDashboardPage() {
               <dd className="truncate font-medium">{project.name}</dd>
             </div>
             <div className="flex justify-between gap-4">
-              <dt className="text-neutral-500">Slug</dt>
-              <dd className="truncate font-mono text-xs text-neutral-700">
-                {project.slug}
+              <dt className="text-neutral-500">Site URL</dt>
+              <dd className="truncate text-neutral-700">
+                {project.siteUrl ? (
+                  <a
+                    href={project.siteUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-xs underline underline-offset-2"
+                  >
+                    {project.siteUrl}
+                  </a>
+                ) : (
+                  <Link
+                    href="/admin/settings"
+                    className="text-xs text-neutral-400 underline underline-offset-2"
+                  >
+                    Not set
+                  </Link>
+                )}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-neutral-500">CMS version</dt>
+              <dd className="font-mono text-xs text-neutral-700">
+                {installation.runningVersion}
+                {installation.versionChanged ? (
+                  <span
+                    className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-amber-800"
+                    title={`Installed as ${installation.installedVersion}. Check the update steps in OPERATIONS.md.`}
+                  >
+                    was {installation.installedVersion}
+                  </span>
+                ) : null}
               </dd>
             </div>
             <div className="flex justify-between gap-4">

@@ -30,7 +30,8 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  sessions Session[]
+  sessions  Session[]
+  revisions PageRevision[]
 }
 
 // ---------------------------------------------------------------------------
@@ -64,6 +65,11 @@ model Project {
   name        String
   description String?
   slug        String   @unique
+  /// Public base URL of the finished site, e.g. https://example.com.
+  /// Optional: the CMS runs perfectly well before a domain exists. When set it
+  /// becomes the metadata base for the public site, so page metadata can use
+  /// absolute URLs. Stored without a trailing slash.
+  siteUrl     String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -97,11 +103,52 @@ model Page {
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project   Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  revisions PageRevision[]
 
   // Two pages in the same project may not share a URL slug.
   @@unique([projectId, slug])
   @@index([projectId])
+}
+
+/// What produced a revision. Kept as an enum rather than free text so the
+/// list can be filtered and counted without parsing prose.
+enum RevisionSource {
+  MANUAL
+  AI
+  RESTORE
+}
+
+// ---------------------------------------------------------------------------
+// PageRevision - the content a page had BEFORE a save replaced it.
+//
+// Note the direction: a revision holds the OUTGOING content, not the incoming.
+// Every row is therefore a state you can return to, and the current page is
+// never duplicated in this table. Restoring is itself a save, so the version
+// you are leaving is captured on the way out - you can always undo an undo.
+//
+// `userEmail` is denormalised on purpose. The relation is set null when an
+// account is deleted, but the history should still say who made the change;
+// an audit trail that erases itself when someone leaves is not an audit trail.
+// ---------------------------------------------------------------------------
+model PageRevision {
+  id        String         @id @default(cuid())
+  pageId    String
+  /// The page's title at the time, so restoring returns the page as it was.
+  title     String
+  content   Json
+  source    RevisionSource @default(MANUAL)
+  /// The AI instruction that produced the change, when there was one.
+  note      String?
+  userId    String?
+  userEmail String
+  createdAt DateTime       @default(now())
+
+  page Page  @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([pageId, createdAt])
+  @@index([userId])
 }
 
 // ---------------------------------------------------------------------------
@@ -124,6 +171,31 @@ model AiSetting {
   apiKey    String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Installation - proof that this deployment has been set up, and with what.
+//
+// Single row, enforced by a fixed id, like AiSetting. Its existence IS the
+// lock: `/install` refuses while this row is present, so reinstalling cannot
+// be triggered by anything reachable over HTTP.
+//
+// `cmsVersion` is the version recorded at install time, NOT the version of the
+// code running now. Phase 26 compares the two to notice that files have been
+// updated without migrations having been run - which is only possible because
+// this records a moment rather than tracking the present.
+//
+// Deliberately no siteUrl. The roadmap listed one, but Phase 13 has since put
+// an editable `siteUrl` on Project; a second copy here would be wrong the
+// first time somebody changed it in Settings.
+// ---------------------------------------------------------------------------
+model Installation {
+  // Always "default" - there is one installation.
+  id          String   @id @default("default")
+  installedAt DateTime @default(now())
+  cmsVersion  String
+  /// Bumped by the update process; `installedAt` stays as the original date.
+  updatedAt   DateTime @updatedAt
 }
 
 // ---------------------------------------------------------------------------

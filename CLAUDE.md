@@ -14,6 +14,8 @@ edit checkable and is the decision everything else rests on.
 | `ROADMAP.md` | Phases 12–31, decisions taken, risks |
 | `ARCHITECTURE.md` | How the pieces fit and why |
 | `README.md` | Setup, usage, troubleshooting |
+| `OPERATIONS.md` | Backup, verified restore, deployment, update checklist |
+| `RELEASE-CHECKLIST.md` | Run before packaging — and the install-only bugs it has caught |
 
 ## Non-negotiables
 
@@ -37,6 +39,9 @@ edit checkable and is the decision everything else rests on.
 npm run dev            # dev server (one per project directory — Next 16 lockfile)
 npm run build          # also the type check
 npm run test:blocks    # 109 assertions over the block/AI schema layer
+npm run test:settings  # 29 assertions over settings validation and URL handling
+npm run test:auth      # 9 assertions over sign-in rate limiting
+npm run auth:reset -- <email>   # reset a password and revoke that user's sessions
 npm run db:migrate     # apply a schema change, then RESTART the dev server
 npm run db:studio      # database browser
 npm run db:seed        # demo project

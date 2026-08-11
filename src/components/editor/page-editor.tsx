@@ -51,6 +51,11 @@ export function PageEditor({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
 
+  // The AI instruction behind the unsaved changes, if any. It labels the
+  // revision the next save records, so history can distinguish "I rewrote the
+  // hero" from "the AI did, and this is what I asked for". Cleared on save.
+  const [aiNote, setAiNote] = useState<string | null>(null);
+
   const selectedNode = selectedId ? findComponent(document, selectedId) : null;
 
   /** Every edit funnels through here so "dirty" can never be forgotten. */
@@ -64,7 +69,10 @@ export function PageEditor({
     setSaveState("saving");
     setErrorMessage(null);
 
-    const result = await savePageContentAction(pageId, document);
+    const result = await savePageContentAction(pageId, document, {
+      source: aiNote ? "AI" : "MANUAL",
+      note: aiNote ?? undefined,
+    });
 
     if (!result.ok) {
       setSaveState("error");
@@ -77,7 +85,8 @@ export function PageEditor({
     setDocument(result.document);
     setDirty(false);
     setSaveState("saved");
-  }, [pageId, document]);
+    setAiNote(null);
+  }, [pageId, document, aiNote]);
 
   // Warn before leaving with unsaved work. The browser shows its own generic
   // message; the text we return is ignored by modern browsers.
@@ -126,9 +135,15 @@ export function PageEditor({
    * re-normalises against the component definition. An AI change cannot take a
    * shape you could not have produced yourself.
    */
-  function handleReplaceProps(props: Record<string, unknown>) {
+  function handleReplaceProps(
+    props: Record<string, unknown>,
+    instruction?: string
+  ) {
     if (!selectedId) return;
     applyEdit(updateComponentProps(document, selectedId, props));
+    // Undo passes no instruction, so undoing an AI change also drops the
+    // attribution rather than crediting the AI with taking it back.
+    setAiNote(instruction ?? null);
   }
 
   function handleDuplicate(id: string) {
@@ -180,6 +195,20 @@ export function PageEditor({
             <Icon name="ai" className="size-3.5" />
             Generate with AI
           </button>
+
+          {/*
+            Same tab, unlike Preview. Restoring in a second tab would leave
+            this editor holding the pre-restore document, and one Save here
+            would silently undo the restore. Navigating away is protected by
+            the unsaved-changes warning below.
+          */}
+          <Link
+            href={`/admin/pages/${pageId}/revisions`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 transition-colors hover:bg-neutral-50"
+          >
+            <Icon name="history" className="size-3.5" />
+            Revisions
+          </Link>
 
           <Link
             href={`/preview/${pageId}`}
@@ -252,10 +281,11 @@ export function PageEditor({
           pageId={pageId}
           hasExistingContent={document.children.length > 0}
           onClose={() => setAiOpen(false)}
-          onGenerated={(next) => {
+          onGenerated={(next, instruction) => {
             // Applied to the editor only. The person reviews it and saves.
             applyEdit(next);
             setSelectedId(null);
+            setAiNote(instruction);
           }}
         />
       ) : null}

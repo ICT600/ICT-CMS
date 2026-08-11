@@ -23,15 +23,15 @@ import { PrismaClient } from "@/generated/prisma/client";
  * it holds the database credentials.
  */
 
-const connectionString = process.env.DATABASE_URL;
-
-if (!connectionString) {
-  throw new Error(
-    "DATABASE_URL is not set. Copy .env.example to .env.local and fill it in."
-  );
-}
-
 function createPrismaClient() {
+  const connectionString = process.env.DATABASE_URL;
+
+  if (!connectionString) {
+    throw new Error(
+      "DATABASE_URL is not set. Run the installer at /install, or copy .env.example to .env.local and fill it in."
+    );
+  }
+
   return new PrismaClient({
     adapter: new PrismaPg({ connectionString }),
     log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
@@ -42,8 +42,24 @@ const globalForPrisma = globalThis as unknown as {
   prisma: ReturnType<typeof createPrismaClient> | undefined;
 };
 
-export const db = globalForPrisma.prisma ?? createPrismaClient();
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = db;
-}
+/**
+ * Built on first use, not on import.
+ *
+ * This matters for exactly one situation, and it is the most important one the
+ * product has: a fresh unzip with no `.env.local`. Constructing at import time
+ * meant that merely *loading* any module that touches the database threw — so
+ * `/install`, the page whose entire job is to write `.env.local`, could not
+ * render without the file it exists to create. The installer was unreachable
+ * on precisely the installations it was built for.
+ *
+ * A Proxy rather than a `getDb()` function so that every existing call site
+ * keeps working unchanged, and so `db` stays a value rather than something
+ * each caller has to remember to invoke.
+ */
+export const db = new Proxy({} as ReturnType<typeof createPrismaClient>, {
+  get(_target, property, receiver) {
+    const client = (globalForPrisma.prisma ??= createPrismaClient());
+    const value = Reflect.get(client, property, receiver);
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+});

@@ -48,6 +48,12 @@ export default async function EditPagePage(
               <Icon name="external" className="size-3.5" />
               Preview
             </Link>
+            <Link
+              href={`/admin/pages/${page.id}/revisions`}
+              className={buttonStyles.secondary}
+            >
+              Revisions
+            </Link>
             <Link href={`/editor/${page.id}`} className={buttonStyles.primary}>
               Open editor
             </Link>

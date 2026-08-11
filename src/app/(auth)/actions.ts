@@ -1,8 +1,14 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import {
+  checkSignInAllowed,
+  clearSignInAttempts,
+  recordFailedSignIn,
+} from "@/lib/auth/rate-limit";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth/policy";
 import {
   createSession,
@@ -11,6 +17,7 @@ import {
   purgeExpiredSessions,
 } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { isInstalled, recordInstallation } from "@/lib/installation";
 import { slugify } from "@/lib/validation";
 
 export type AuthState = {
@@ -35,7 +42,10 @@ export async function setupAction(
   _prevState: AuthState,
   formData: FormData
 ): Promise<AuthState> {
-  if (await hasAnyUser()) {
+  // Two independent locks. `hasAnyUser` is the original one; the Installation
+  // row is the durable record. Either alone would close this endpoint, and
+  // checking both means deleting a user does not reopen it.
+  if ((await hasAnyUser()) || (await isInstalled())) {
     return {
       status: "error",
       message: "This CMS has already been set up. Sign in instead.",
@@ -98,6 +108,10 @@ export async function setupAction(
     };
   }
 
+  // Last, and deliberately after the account exists: this row is the lock, so
+  // writing it before a successful setup would bar the door on an empty room.
+  await recordInstallation();
+
   await createSession(userId);
 
   // redirect() throws a control-flow signal, so it must sit outside the
@@ -119,6 +133,21 @@ export async function loginAction(
     return { status: "error", message: "Enter your email and password.", values };
   }
 
+  const keys = await signInRateLimitKeys(email);
+  const verdict = checkSignInAllowed(keys);
+
+  // Checked before any password work, so a blocked attacker cannot even make
+  // us spend scrypt's 100 ms per guess.
+  if (!verdict.allowed) {
+    return {
+      status: "error",
+      message: `Too many sign-in attempts. Try again in ${Math.ceil(
+        verdict.retryAfterSeconds / 60
+      )} minute${verdict.retryAfterSeconds > 60 ? "s" : ""}.`,
+      values,
+    };
+  }
+
   const user = await db.user.findUnique({ where: { email } });
 
   // The same message and the same work whether or not the account exists.
@@ -129,8 +158,13 @@ export async function loginAction(
     : await verifyPassword(password, DUMMY_HASH);
 
   if (!user || !passwordOk) {
+    recordFailedSignIn(keys);
     return { status: "error", message: "Email or password is incorrect.", values };
   }
+
+  // Only successes clear the counters, so a normal day of signing in never
+  // accumulates towards a lockout.
+  clearSignInAttempts(keys);
 
   await purgeExpiredSessions();
   await createSession(user.id);
@@ -138,6 +172,23 @@ export async function loginAction(
   // Only same-origin paths, so `?next=https://evil.example` cannot turn the
   // login form into an open redirect.
   redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/admin");
+}
+
+/**
+ * The keys an attempt counts against: the account being targeted, and where
+ * the attempt came from.
+ *
+ * `x-forwarded-for` is only meaningful behind a proxy you control, and it is
+ * client-settable otherwise — so a forged one lets an attacker dodge the
+ * per-IP counter. That is why the per-email counter exists alongside it: the
+ * account being attacked is the one thing the attacker cannot vary.
+ */
+async function signInRateLimitKeys(email: string): Promise<string[]> {
+  const headerList = await headers();
+  const forwarded = headerList.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const ip = forwarded || headerList.get("x-real-ip") || "unknown";
+
+  return [`email:${email}`, `ip:${ip}`];
 }
 
 /**

@@ -1,15 +1,23 @@
 # Handoff
 
-State as of commit `a8b9064`, August 2026. Written to move this work into a
-fresh session without losing what only existed in conversation.
+State as of Phase 12, August 2026. Written to move this work into a fresh
+session without losing what only existed in conversation.
 
 ---
 
 ## Where things stand
 
-**Phases 1–11 are built and tested.** The CMS works end to end: create a page,
+**Phases 1–14, 18, 20 and 22–24 are built.** The CMS works end to end: create a page,
 edit it visually, preview it at three device widths, publish it, see it on the
-public site. Media uploads work. Authentication works.
+public site. Media uploads work, now from inside the editor too. Authentication
+works, with user management and sign-in rate limiting. Pages keep revisions.
+Settings are editable. Content has a documented and **verified** recovery path —
+[OPERATIONS.md](OPERATIONS.md).
+
+**Phases 13, 14, 18 and 20 have not been clicked through.** All are behind
+sign-in and the test browser has no session. Their pure logic is covered by
+tests — 155 assertions across three suites — but no one has used the screens.
+See the table below for exactly what that leaves unproven.
 
 **One thing has never been verified: a successful AI round trip.** No API key
 was ever available during development. Everything up to the provider call is
@@ -48,6 +56,25 @@ page generation on Opus 5, less on Sonnet.
 | Media | Real PNG stored with a rebuilt filename; **text-file-as-PNG rejected on magic bytes**; **SVG rejected**; nothing written by either |
 | Auth | All private routes 307; unknown email and wrong password give identical messages; sign-out deletes the row; `?next=` open redirect blocked |
 | **Action guards** | Session revoked in the database while the cookie stayed — the proxy let it through and the action refused it |
+| **Backup / restore** | `pg_dump -Fc` restored into a scratch database — all six tables' row counts identical, page block counts identical (13/9/1/0), `_prisma_migrations` intact. Scratch database dropped |
+| Settings validation | `npm run test:settings` — 29 assertions, including `javascript:`/`data:`/`file:` refused and URL normalisation |
+| Site URL → metadata | Set in the database, then read in the browser: `/about` → `canonical=https://…/about`, `/` → `canonical=https://…/`. Cleared → **no canonical emitted**, page still renders |
+| Settings **form** | ⚠️ not driven in a browser — the test browser has no session and I will not enter your password. See below |
+| Editor uploads | ⚠️ **not driven in a browser.** Types check, lint passes, `npm run build` succeeds — but nobody has dropped a file on the thumbnail |
+| Revision comparison | `npm run test:blocks` — 8 of the 117 assertions cover the structural diff |
+| Sign-in rate limiting | `npm run test:auth` — 9 assertions: lockout, IP rotation, per-account isolation, reset on success |
+| CLI password reset | Run against a missing email: refused, and it listed the real accounts. **A real reset was never performed** — it would have changed your password |
+| Revisions / Users screens | ⚠️ **not driven in a browser** — same session problem |
+| **Install lock** | ✅ `/install` loaded in a browser: *"Installation already completed"*, dated 8 Aug 2026, version at install "not recorded", running 0.1.0. `/setup` still redirects |
+| Installation backfill | Migration ran against this database — `installedAt` matches the earliest account exactly |
+| **Installer, empty database** | ✅ Scratch database created, `.env.local` pointed at it, dev server restarted: the wizard rendered and all three requirement checks passed |
+| Installer, failure paths | ✅ Driven in the browser — bad password → *"The user or password was rejected"*; closed port → *"Nothing is listening on that host and port"*; **Continue** stayed disabled throughout |
+| Installer, success path | ✅ Via a script using the same modules: `migrate deploy` applied all 6 migrations, 9 tables created, user/project/installation rows written, **password absent from the captured output** |
+| Installer lock after install | ✅ `/install` on the freshly installed scratch database → "already completed", version 0.1.0 |
+| **Clean install, twice** | ✅ Fresh tree, no `.env.local`, no `node_modules`, two empty databases. Wizard walked end to end in the browser both times; each database ended with one user, one site, one installation row, neither touching the other |
+| Install failure paths | ✅ Bad password, closed port, malformed AI key — each stopped the install with **zero tables created and no `.env.local` written** |
+| Post-install routes | ✅ `/install` locked, `/login` renders, `/admin` 307s, `/` shows the empty-site screen |
+| Production deployment | ⚠️ **partly** — `npm run build` succeeds; `npm ci`, `migrate deploy` and `npm start` never run in anger |
 | AI success path | ❌ **never observed** |
 
 ---
@@ -129,21 +156,47 @@ Full reasoning in `ARCHITECTURE.md`.
 
 - **No rate limiting on sign-in** — scrypt's ~100 ms is friction, not a control.
   Folded into Phase 20.
-- **No password reset.** `DELETE FROM "User";` then re-run `/setup`.
+- **Rate-limit counters are in memory.** A server restart clears them, and they
+  are not shared across processes. Fine for one deployment per customer; stated
+  in `lib/auth/rate-limit.ts` rather than assumed.
 - **Public site is `force-dynamic`** — every request hits the database. Worth
   caching before a real customer site goes live.
-- **Settings is read-only** — Phase 13.
+- **Two phases have not been clicked through**, both because the test browser
+  has no session. Ten minutes, once signed in:
+  1. **Settings** → change the name → **Save settings**. Then try
+     `not a url` in Site URL and check the inline error. Validation itself is
+     covered by `npm run test:settings`.
+  2. **Editor** → an Image component → **Choose image** → upload a file with
+     alt text → confirm it is selected, then confirm it appears in **Media**.
+     Then drop a file straight onto the thumbnail. Then try dropping a `.svg`
+     and check it is refused.
+  3. **Pages → a page → Revisions.** Save twice in the editor, then compare and
+     restore. Check the restore itself appears as a new revision.
+  4. **Users.** Add an account, sign in as it, remove it. Confirm the Remove
+     button is disabled when only one account remains.
 - **`public/uploads/` is public by design.** Nothing confidential belongs there.
-- **No backup procedure is written down** — Phase 12, and the reason it is first.
+- **No backup is actually scheduled.** The procedure exists and has been proven;
+  nobody has set up the cron job or scheduled task. `OPERATIONS.md` §5.
+- **Production deployment is untested.** Documented, never run.
 
 ---
 
 ## Suggested next step
 
-Start at **Phase 12** (operations docs) — cheapest, and it protects content that
-currently has no documented recovery path.
+**Sign in and click through 13, 14, 18 and 20** — twenty minutes, and it closes
+the only gap in any of them.
 
-**Phase 14** (uploads from inside the editor) is the tempting alternative: about
-a day's work, immediately visible, and it needs no API key.
+Then **Phase 25** — the distributable package. `npm run package` producing
+`ict-cms-<version>.zip`, with the script **failing loudly** rather than
+filtering silently if a real `.env` or an API key would be swept in. Phase 24's
+checklist is written; 25 is what it gets run against.
+
+Do not skip `RELEASE-CHECKLIST.md` before any package. It caught five install-
+only bugs in an hour, every one of them from state a developed machine always
+has and a customer's machine never does.
+
+**Phases 15, 16 and 17 remain blocked on an API key** — 15's own risk note says
+not to ship a provider that has never been called end to end, and right now
+that includes Anthropic. Everything else in Track B and Track C is unblocked.
 
 Do not start **Phase 16** until the AI round trip above is confirmed working.

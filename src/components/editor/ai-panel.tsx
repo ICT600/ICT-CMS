@@ -28,7 +28,7 @@ export function AiPanel({
 }: {
   pageId: string;
   hasExistingContent: boolean;
-  onGenerated: (document: PageDocument) => void;
+  onGenerated: (document: PageDocument, instruction: string) => void;
   onClose: () => void;
 }) {
   const [instruction, setInstruction] = useState("");
@@ -54,7 +54,7 @@ export function AiPanel({
       }
 
       if (result.status === "success") {
-        onGenerated(result.document);
+        onGenerated(result.document, instruction.trim());
         onClose();
       }
     });

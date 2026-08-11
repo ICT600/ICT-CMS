@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "//postinstall": "The Prisma client is generated code, not a published package, so a fresh `npm ci` has no client and `next build` cannot resolve it. Generating on install is what makes an unzip-and-build work.",
+    "postinstall": "prisma generate",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -13,13 +15,17 @@
     "db:test": "tsx scripts/test-db.ts",
     "db:seed": "tsx scripts/seed.ts",
     "db:demo": "tsx scripts/demo-page.ts",
-    "test:blocks": "tsx scripts/test-blocks.ts"
+    "auth:reset": "tsx --conditions=react-server scripts/reset-password.ts",
+    "test:blocks": "tsx scripts/test-blocks.ts",
+    "test:settings": "tsx scripts/test-settings.ts",
+    "test:auth": "tsx --conditions=react-server scripts/test-auth.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.116.0",
     "@prisma/adapter-pg": "^7.9.1",
     "@prisma/client": "^7.9.1",
     "next": "16.3.0",
+    "prisma": "^7.9.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "server-only": "^0.0.1"
@@ -32,7 +38,6 @@
     "dotenv": "^17.4.2",
     "eslint": "^9",
     "eslint-config-next": "16.3.0",
-    "prisma": "^7.9.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.10",
     "typescript": "^5"

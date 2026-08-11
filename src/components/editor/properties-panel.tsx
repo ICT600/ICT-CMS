@@ -22,7 +22,10 @@ export function PropertiesPanel({
   /** A single field changed by hand. */
   onChange: (changes: Record<string, unknown>) => void;
   /** The whole prop set replaced at once, by AI or by undo. */
-  onReplaceProps: (props: Record<string, unknown>) => void;
+  onReplaceProps: (
+    props: Record<string, unknown>,
+    instruction?: string
+  ) => void;
 }) {
   if (!node) {
     return (
